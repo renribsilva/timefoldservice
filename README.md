@@ -74,7 +74,7 @@ WikiStudy
 - Unidades não podem se sobrepor.
 - Pré-requisitos devem estar alocados e terminar antes da unidade dependente.
 - A duração deve ser igual ou superior à duração mínima.
-- As durações avançam em incrementos de 15 minutos, até o dobro da duração mínima.
+- O Solver posiciona as unidades com a duração mínima. Depois, o tempo que sobra em cada janela é distribuído em blocos de 15 minutos, conforme a prioridade e com retorno decrescente, até o dobro do mínimo. O extra não muda o dia nem a ordem das unidades, e o score não o considera.
 - Unidades fixadas preservam horário e duração e devem respeitar disponibilidade e ausência de conflitos.
 
 ### Otimização
@@ -84,8 +84,8 @@ O Solver utiliza `HardMediumSoftScore`:
 | Nível | Objetivo |
 |---|---|
 | `Hard` | Cumprir as restrições obrigatórias |
-| `Medium` | Priorizar unidades e, abaixo disso, favorecer a sequência curricular; reduzir a duração adicional enquanto houver unidade pendente que possa caber |
-| `Soft` | Recompensar duração adicional conforme a prioridade, com retorno decrescente, e favorecer o início mais cedo no calendário |
+| `Medium` | Priorizar unidades e, abaixo disso, favorecer a sequência curricular |
+| `Soft` | Favorecer o início mais cedo no calendário |
 
 As unidades são ordenadas por prioridade decrescente na inicialização do modelo, como apoio à heurística de alocação.
 

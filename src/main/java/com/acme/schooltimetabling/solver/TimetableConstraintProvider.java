@@ -17,8 +17,6 @@ import com.acme.schooltimetabling.domain.StudyUnit;
 
 public class TimetableConstraintProvider implements ConstraintProvider {
 
-    private static final int UTILITY_SCALE = 10_000;
-
     // Um ponto de prioridade vale mais que qualquer soma de inversões curriculares.
     private static final int PRIORITY_WEIGHT = 100_000;
 
@@ -33,10 +31,8 @@ public class TimetableConstraintProvider implements ConstraintProvider {
                 consistentAssignmentAndDuration(constraintFactory),
 
                 maximizeScheduledPriority(constraintFactory),
-                reduceDurationWhileUnitsAreUnscheduled(constraintFactory),
                 preferCurricularSequence(constraintFactory),
 
-                rewardAdditionalDuration(constraintFactory),
                 preferEarlierStart(constraintFactory)
         };
     }
@@ -128,27 +124,6 @@ public class TimetableConstraintProvider implements ConstraintProvider {
                         HardMediumSoftScore.ofMedium(PRIORITY_WEIGHT),
                         StudyUnit::getPriority)
                 .asConstraint("Maximize scheduled priority");
-    }
-
-    /**
-     * Enquanto houver uma unidade pendente que ainda pode caber,
-     * penaliza o tempo extra para que o solver libere espaço.
-     * Unidades que não cabem em nenhuma janela são ignoradas.
-     */
-    Constraint reduceDurationWhileUnitsAreUnscheduled(
-            ConstraintFactory constraintFactory) {
-
-        return constraintFactory
-                .forEach(StudyUnit.class)
-                .filter(unit -> unit.getAllocatedDurationInMinutes() > unit.getMinDurationInMinutes())
-                .ifExists(constraintFactory
-                        .forEachIncludingUnassigned(StudyUnit.class)
-                        .filter(unit -> unit.getPlacement() == null && unit.isSchedulable()))
-                .penalize(
-                        HardMediumSoftScore.ONE_MEDIUM,
-                        unit -> unit.getAllocatedDurationInMinutes()
-                                - unit.getMinDurationInMinutes())
-                .asConstraint("Reduce duration while units are unscheduled");
     }
 
     /**
@@ -277,20 +252,6 @@ public class TimetableConstraintProvider implements ConstraintProvider {
     }
 
     /**
-     * Recompensa o tempo adicional conforme a prioridade,
-     * com retorno decrescente a cada bloco de 15 minutos.
-     */
-    Constraint rewardAdditionalDuration(ConstraintFactory constraintFactory) {
-        return constraintFactory
-                .forEach(StudyUnit.class)
-                .filter(unit -> unit.getAllocatedDurationInMinutes() > unit.getMinDurationInMinutes())
-                .reward(
-                        HardMediumSoftScore.ONE_SOFT,
-                        TimetableConstraintProvider::additionalDurationUtility)
-                .asConstraint("Reward additional study duration");
-    }
-
-    /**
      * Prefere começar o mais cedo possível no calendário,
      * contando a partir da primeira janela do planejamento.
      */
@@ -313,19 +274,6 @@ public class TimetableConstraintProvider implements ConstraintProvider {
     private boolean overlaps(StudyUnit unit1, StudyUnit unit2) {
         return start(unit1).isBefore(end(unit2))
                 && start(unit2).isBefore(end(unit1));
-    }
-
-    private static int additionalDurationUtility(StudyUnit unit) {
-        int blocks = (unit.getAllocatedDurationInMinutes()
-                - unit.getMinDurationInMinutes()) / DURATION_INCREMENT_IN_MINUTES;
-
-        int utility = 0;
-
-        for (int block = 1; block <= blocks; block++) {
-            utility += unit.getPriority() * UTILITY_SCALE / block;
-        }
-
-        return utility;
     }
 
     private static OffsetDateTime start(StudyUnit unit) {

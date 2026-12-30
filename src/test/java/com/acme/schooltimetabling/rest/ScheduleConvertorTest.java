@@ -9,12 +9,14 @@ import java.util.Optional;
 import org.junit.jupiter.api.Test;
 
 import com.acme.schooltimetabling.domain.CurriculumPosition;
+import com.acme.schooltimetabling.domain.StudyPlacement;
 import com.acme.schooltimetabling.domain.StudyUnit;
+import com.acme.schooltimetabling.domain.Timetable;
 
 class ScheduleConvertorTest {
 
     @Test
-    void acceptsPrerequisiteWithoutTopicAndCapsDurationAtTwiceTheMinimum() {
+    void solvesWithTheMinimumAndAddsExtraTimeToTheOutput() {
         OffsetDateTime start = OffsetDateTime.parse("2027-01-04T19:00:00-03:00");
         CurriculumPosition concept = new CurriculumPosition(
                 "LC", 1, "conceitos", 1, "linguagem", 1, "signos", 1, null, 0);
@@ -27,11 +29,14 @@ class ScheduleConvertorTest {
                 List.of(new ScheduleRequest.StudyUnitRequest(
                         "c", 15, null, 50, List.of(), null, false, concept)));
 
-        StudyUnit unit = new ScheduleConvertor()
-                .toSolverModel(request, null, Optional.empty())
-                .getStudyUnits()
-                .get(0);
+        ScheduleConvertor convertor = new ScheduleConvertor();
+        Timetable model = convertor.toSolverModel(request, null, Optional.empty());
+        StudyUnit unit = model.getStudyUnits().get(0);
 
-        assertEquals(30, unit.getMaxDurationInMinutes());
+        assertEquals(15, unit.getMaxDurationInMinutes());
+
+        unit.setPlacement(new StudyPlacement(model.getTimeGrains().get(0), 15));
+
+        assertEquals(30, convertor.toModelOutput(model).units().get(0).allocatedDurationInMinutes());
     }
 }

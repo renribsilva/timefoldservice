@@ -28,9 +28,6 @@ public class StudyUnit {
 
     private boolean pinned;
 
-    // Falso quando a unidade, ou um pré-requisito, não cabe em nenhuma janela.
-    private boolean schedulable = true;
-
     private CurriculumPosition curriculumPosition;
 
     private List<TimeGrain> possibleStartTimes = new ArrayList<>();
@@ -257,14 +254,6 @@ public class StudyUnit {
 
     public void setPrerequisiteIds(List<String> prerequisiteIds) {
         this.prerequisiteIds = prerequisiteIds;
-    }
-
-    public boolean isSchedulable() {
-        return schedulable;
-    }
-
-    public void setSchedulable(boolean schedulable) {
-        this.schedulable = schedulable;
     }
 
     @PlanningPin

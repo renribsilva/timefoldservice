@@ -141,41 +141,6 @@ class TimetableConstraintProviderTest {
     }
 
     @Test
-    void additionalDurationRewardDecreasesWithEachBlock() {
-        StudyUnit unit = unitWithRange("a", 30, 60, 10, 0);
-
-        unit.setPlacement(new StudyPlacement(
-                unit.getStartTimeGrain(),
-                60));
-
-        verifier.verifyThat(TimetableConstraintProvider::rewardAdditionalDuration)
-                .given(unit)
-                .rewardsWith(150_000L);
-    }
-
-    @Test
-    void additionalDurationRewardScalesWithPriority() {
-        StudyUnit unit = unitWithRange("a", 30, 60, 20, 0);
-
-        unit.setPlacement(new StudyPlacement(
-                unit.getStartTimeGrain(),
-                60));
-
-        verifier.verifyThat(TimetableConstraintProvider::rewardAdditionalDuration)
-                .given(unit)
-                .rewardsWith(300_000L);
-    }
-
-    @Test
-    void unscheduledUnitDoesNotReceiveAdditionalDurationReward() {
-        StudyUnit unit = unitWithRange("a", 30, 60, 10, null);
-
-        verifier.verifyThat(TimetableConstraintProvider::rewardAdditionalDuration)
-                .given(unit)
-                .rewardsWith(0L);
-    }
-
-    @Test
     void unitStartingAtBeginningOfAvailabilityHasNoPenalty() {
         StudyUnit unit = unit("a", 30, 50, 0);
 
@@ -500,46 +465,6 @@ class TimetableConstraintProviderTest {
     }
 
     @Test
-    void solverAllocatesMaximumDurationWhenItFitsExactly() {
-        AvailabilityWindow threeHours =
-                new AvailabilityWindow(SEVEN_PM, SEVEN_PM.plusHours(3));
-
-        List<TimeGrain> grains = new ArrayList<>();
-
-        for (int minutes = 0; minutes < 180; minutes += 15) {
-            grains.add(new TimeGrain(SEVEN_PM.plusMinutes(minutes)));
-        }
-
-        StudyUnit unit = unitWithRange("a", 45, 180, 90, null);
-
-        Timetable problem = new Timetable(
-                grains,
-                List.of(threeHours),
-                List.of(unit));
-
-        Timetable solution = SolverFactory.<Timetable> create(new SolverConfig()
-                .withSolutionClass(Timetable.class)
-                .withEntityClasses(StudyUnit.class)
-                .withConstraintProviderClass(TimetableConstraintProvider.class)
-                .withTerminationSpentLimit(Duration.ofSeconds(3)))
-                .buildSolver()
-                .solve(problem);
-
-        StudyUnit scheduled = solution.getStudyUnits().get(0);
-
-        assertEquals(0, solution.getScore().hardScore());
-        assertNotNull(scheduled.getPlacement());
-
-        assertEquals(
-                SEVEN_PM,
-                scheduled.getStartTimeGrain().dateTime());
-
-        assertEquals(
-                180,
-                scheduled.getAllocatedDurationInMinutes());
-    }
-
-    @Test
     void solverLeavesOutTheLowestPriority() {
         List<TimeGrain> grains = new ArrayList<>();
 
@@ -611,10 +536,10 @@ class TimetableConstraintProviderTest {
                 grains,
                 windows,
                 List.of(
-                        unitWithRange("concept-001", 45, 180, 90, null),
-                        unitWithRange("concept-002", 30, 120, 80, null, "concept-001"),
-                        unitWithRange("concept-003", 60, 120, 70, null),
-                        unitWithRange("concept-004", 30, 120, 60, null, "concept-002")));
+                        unit("concept-001", 45, 90, null),
+                        unit("concept-002", 30, 80, null, "concept-001"),
+                        unit("concept-003", 60, 70, null),
+                        unit("concept-004", 30, 60, null, "concept-002")));
 
         Timetable solution = SolverFactory.<Timetable> create(new SolverConfig()
                 .withSolutionClass(Timetable.class)
@@ -677,10 +602,10 @@ class TimetableConstraintProviderTest {
                 grains,
                 List.of(twoHours),
                 List.of(
-                        unitWithRange("concept-001", 45, 120, 90, null),
-                        unitWithRange("concept-002", 30, 120, 80, null, "concept-001"),
-                        unitWithRange("concept-003", 60, 120, 70, null),
-                        unitWithRange("concept-004", 30, 120, 60, null, "concept-002")));
+                        unit("concept-001", 45, 90, null),
+                        unit("concept-002", 30, 80, null, "concept-001"),
+                        unit("concept-003", 60, 70, null),
+                        unit("concept-004", 30, 60, null, "concept-002")));
 
         Timetable solution = SolverFactory.<Timetable> create(new SolverConfig()
                 .withSolutionClass(Timetable.class)
@@ -732,24 +657,6 @@ class TimetableConstraintProviderTest {
         Timetable solution = solve(problem);
 
         assertNotNull(findUnit(solution, "a").getPlacement());
-    }
-
-    @Test
-    void unitThatNeverFitsDoesNotBlockAdditionalDuration() {
-        List<TimeGrain> grains = new ArrayList<>();
-        addGrains(grains, SEVEN_PM, 60);
-
-        Timetable problem = new Timetable(
-                grains,
-                List.of(ONE_HOUR),
-                List.of(
-                        unitWithRange("a", 15, 30, 50, null),
-                        unit("big", 120, 50, null)));
-
-        Timetable solution = solve(problem);
-
-        assertNull(findUnit(solution, "big").getPlacement());
-        assertEquals(30, findUnit(solution, "a").getAllocatedDurationInMinutes());
     }
 
     @Test

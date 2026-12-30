@@ -17,6 +17,7 @@ import ai.timefold.solver.service.definition.api.conversion.ModelConvertor;
 import ai.timefold.solver.service.definition.api.dto.dataset.ModelConfig;
 import ai.timefold.solver.service.quarkus.deployment.defaults.EmptyModelConfigOverrides;
 
+import com.acme.schooltimetabling.allocation.ExtraTimeDistributor;
 import com.acme.schooltimetabling.domain.AvailabilityWindow;
 import com.acme.schooltimetabling.domain.StudyUnit;
 import com.acme.schooltimetabling.domain.TimeGrain;
@@ -110,12 +111,12 @@ public class ScheduleConvertor implements
                 }
             }
 
-            // Teto do tempo adicional: o dobro do mínimo.
-            int maxDurationInMinutes = 2 * unit.minDurationInMinutes();
+            // O solver usa só o mínimo; o tempo extra é distribuído depois.
+            int maxDurationInMinutes = unit.minDurationInMinutes();
 
             /*
              * Uma unidade fixada precisa comportar sua duração
-             * original, mesmo quando ela supera o teto.
+             * original, mesmo quando ela supera o mínimo.
              */
             if (unit.pinned()
                     && unit.allocatedDurationInMinutes() != null) {
@@ -175,17 +176,31 @@ public class ScheduleConvertor implements
 
         List<ScheduleRequest.StudyUnitRequest> outputUnits = new ArrayList<>();
 
+        Map<String, ExtraTimeDistributor.Session> sessions = ExtraTimeDistributor.distribute(
+                solution.getAvailabilityWindows(),
+                solution.getStudyUnits().stream()
+                        .filter(unit -> unit.getPlacement() != null)
+                        .map(unit -> new ExtraTimeDistributor.Session(
+                                unit.getId(),
+                                unit.getStartTimeGrain().dateTime(),
+                                unit.getAllocatedDurationInMinutes(),
+                                unit.getPriority(),
+                                unit.isPinned()))
+                        .toList());
+
         for (StudyUnit unit : solution.getStudyUnits()) {
 
-            OffsetDateTime startDateTime = unit.getStartTimeGrain() == null
+            ExtraTimeDistributor.Session session = sessions.get(unit.getId());
+
+            OffsetDateTime startDateTime = session == null
                     ? null
-                    : unit.getStartTimeGrain().dateTime();
+                    : session.start();
 
             outputUnits.add(
                     new ScheduleRequest.StudyUnitRequest(
                             unit.getId(),
                             unit.getMinDurationInMinutes(),
-                            unit.getAllocatedDurationInMinutes(),
+                            session == null ? 0 : session.durationInMinutes(),
                             unit.getPriority(),
                             unit.getPrerequisiteIds(),
                             startDateTime,
