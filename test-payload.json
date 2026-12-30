@@ -1,34 +1,52 @@
 {
+  "config": {},
   "modelInput": {
-    "timeslots": [
+    "contentVersion": "1.0.0",
+    "timeConfiguration": {
+      "granularityInMinutes": 15,
+      "days": [
+        {
+          "startDateTime": "2027-01-04T19:00:00-03:00",
+          "endDateTime": "2027-01-04T22:00:00-03:00"
+        },
+        {
+          "startDateTime": "2027-01-05T07:00:00-03:00",
+          "endDateTime": "2027-01-05T09:00:00-03:00"
+        },
+        {
+          "startDateTime": "2027-01-06T19:00:00-03:00",
+          "endDateTime": "2027-01-06T21:00:00-03:00"
+        }
+      ]
+    },
+    "units": [
       {
-        "dayOfWeek": "MONDAY",
-        "startTime": "08:00:00",
-        "endTime": "09:00:00"
+        "id": "concept-001",
+        "durationInMinutes": 45,
+        "priority": 90,
+        "prerequisiteIds": [],
+        "pinned": false
       },
       {
-        "dayOfWeek": "MONDAY",
-        "startTime": "09:00:00",
-        "endTime": "10:00:00"
-      }
-    ],
-    "rooms": [
-      {
-        "name": "Sala A"
-      }
-    ],
-    "lessons": [
-      {
-        "id": "lesson-1",
-        "subject": "Matemática",
-        "teacher": "Professor A",
-        "studentGroup": "Turma 1"
+        "id": "concept-002",
+        "durationInMinutes": 30,
+        "priority": 80,
+        "prerequisiteIds": ["concept-001"],
+        "pinned": false
       },
       {
-        "id": "lesson-2",
-        "subject": "Português",
-        "teacher": "Professor B",
-        "studentGroup": "Turma 1"
+        "id": "concept-003",
+        "durationInMinutes": 60,
+        "priority": 70,
+        "prerequisiteIds": [],
+        "pinned": false
+      },
+      {
+        "id": "concept-004",
+        "durationInMinutes": 30,
+        "priority": 60,
+        "prerequisiteIds": ["concept-002"],
+        "pinned": false
       }
     ]
   }

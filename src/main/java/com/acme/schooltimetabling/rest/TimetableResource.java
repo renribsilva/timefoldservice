@@ -8,6 +8,6 @@ import org.eclipse.microprofile.openapi.annotations.tags.Tag;
 
 @Tag(name = "School Timetabling",
         description = "School timetabling service assigning lessons to timeslots.") // OpenAPI documentation annotation
-@Path("/timetables")
+@Path("/schedules")
 public interface TimetableResource extends ModelRest {
 }

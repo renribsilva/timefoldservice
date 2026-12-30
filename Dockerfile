@@ -5,10 +5,8 @@ FROM maven:3.9-eclipse-temurin-21 AS build
 
 WORKDIR /workspace
 
-COPY service/pom.xml ./service/pom.xml
-COPY service/src ./service/src
-
-WORKDIR /workspace/service
+COPY pom.xml .
+COPY src ./src
 
 RUN mvn -B -DskipTests package
 
@@ -19,7 +17,7 @@ FROM eclipse-temurin:21-jre
 
 WORKDIR /work
 
-COPY --from=build /workspace/service/target/quarkus-app/ ./
+COPY --from=build /workspace/target/quarkus-app/ ./
 
 ENV QUARKUS_HTTP_HOST=0.0.0.0
 ENV QUARKUS_HTTP_PORT=8080
