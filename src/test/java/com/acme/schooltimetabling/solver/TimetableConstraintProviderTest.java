@@ -77,10 +77,22 @@ class TimetableConstraintProviderTest {
     }
 
     @Test
-    void unscheduledUnitCostsItsPriority() {
-        verifier.verifyThat(TimetableConstraintProvider::scheduleHighestPriority)
-                .given(unit("a", 15, 80, null), unit("b", 30, 50, 0))
-                .penalizesBy(80);
+    void scheduledUnitReceivesPriorityReward() {
+        StudyUnit scheduled = unit("a", 15, 80, 0);
+        StudyUnit unscheduled = unit("b", 30, 50, null);
+
+        verifier.verifyThat(TimetableConstraintProvider::maximizeScheduledPriority)
+                .given(scheduled, unscheduled)
+                .rewardsWith(80L);
+    }
+
+    @Test
+    void unscheduledUnitDoesNotReceivePriorityReward() {
+        StudyUnit unscheduled = unit("a", 15, 80, null);
+
+        verifier.verifyThat(TimetableConstraintProvider::maximizeScheduledPriority)
+                .given(unscheduled)
+                .rewardsWith(0L);
     }
 
     @Test
@@ -344,7 +356,6 @@ class TimetableConstraintProviderTest {
         List<StudyUnit> units =
                 List.of(concept001, concept002, concept003, concept004);
 
-        // Todas as unidades devem ser alocadas.
         for (StudyUnit unit : units) {
             assertNotNull(
                     unit.getPlacement(),
@@ -361,14 +372,11 @@ class TimetableConstraintProviderTest {
             assertWithinAvailability(unit, windows);
         }
 
-        // As unidades não podem se sobrepor.
         assertNoOverlaps(units);
 
-        // As dependências devem ser respeitadas.
         assertPrerequisiteBeforeDependent(concept001, concept002);
         assertPrerequisiteBeforeDependent(concept002, concept004);
 
-        // A solução deve utilizar somente o tempo total disponível.
         int totalAllocatedMinutes = units.stream()
                 .mapToInt(StudyUnit::getAllocatedDurationInMinutes)
                 .sum();
@@ -376,6 +384,54 @@ class TimetableConstraintProviderTest {
         assertTrue(
                 totalAllocatedMinutes <= 420,
                 "A alocação ultrapassou os 420 minutos disponíveis.");
+    }
+
+    @Test
+    void solverSchedulesDependentUnitInsteadOfLowerPriorityConflict() {
+        List<TimeGrain> grains = new ArrayList<>();
+
+        addGrains(grains, SEVEN_PM, 120);
+
+        AvailabilityWindow twoHours =
+                new AvailabilityWindow(SEVEN_PM, SEVEN_PM.plusHours(2));
+
+        Timetable problem = new Timetable(
+                grains,
+                List.of(twoHours),
+                List.of(
+                        unitWithRange("concept-001", 45, 120, 90, null),
+                        unitWithRange("concept-002", 30, 120, 80, null, "concept-001"),
+                        unitWithRange("concept-003", 60, 120, 70, null),
+                        unitWithRange("concept-004", 30, 120, 60, null, "concept-002")));
+
+        Timetable solution = SolverFactory.<Timetable> create(new SolverConfig()
+                .withSolutionClass(Timetable.class)
+                .withEntityClasses(StudyUnit.class)
+                .withConstraintProviderClass(TimetableConstraintProvider.class)
+                .withTerminationSpentLimit(Duration.ofSeconds(10)))
+                .buildSolver()
+                .solve(problem);
+
+        assertEquals(0, solution.getScore().hardScore());
+
+        StudyUnit concept001 = findUnit(solution, "concept-001");
+        StudyUnit concept002 = findUnit(solution, "concept-002");
+        StudyUnit concept003 = findUnit(solution, "concept-003");
+        StudyUnit concept004 = findUnit(solution, "concept-004");
+
+        assertNotNull(concept001.getPlacement());
+        assertNotNull(concept002.getPlacement());
+        assertNull(concept003.getPlacement());
+        assertNotNull(concept004.getPlacement());
+
+        assertTrueAtLeastMinimum(concept001);
+        assertTrueAtLeastMinimum(concept002);
+        assertTrueAtLeastMinimum(concept004);
+
+        assertPrerequisiteBeforeDependent(concept001, concept002);
+        assertPrerequisiteBeforeDependent(concept002, concept004);
+
+        assertNoOverlaps(List.of(concept001, concept002, concept004));
     }
 
     private static void assertWithinAvailability(

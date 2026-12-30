@@ -18,8 +18,6 @@ public class TimetableConstraintProvider implements ConstraintProvider {
 
     private static final int DURATION_INCREMENT_IN_MINUTES = 15;
 
-    private static final int BLOCKING_PRIORITY_SCALE = 2;
-
     private static final int UNSCHEDULED_DURATION_PENALTY = 100;
 
     @Override
@@ -30,8 +28,7 @@ public class TimetableConstraintProvider implements ConstraintProvider {
                 respectPrerequisites(constraintFactory),
                 consistentAssignmentAndDuration(constraintFactory),
 
-                scheduleHighestPriority(constraintFactory),
-                prioritizeHigherPriorityUnits(constraintFactory),
+                maximizeScheduledPriority(constraintFactory),
                 reduceDurationWhileUnitsAreUnscheduled(constraintFactory),
 
                 rewardAdditionalDuration(constraintFactory),
@@ -113,53 +110,19 @@ public class TimetableConstraintProvider implements ConstraintProvider {
     }
 
     /**
-     * Penaliza unidades que permanecem sem alocação,
-     * considerando sua prioridade original.
+     * Maximiza a soma das prioridades das unidades alocadas.
+     *
+     * Assim, duas unidades de prioridade 80 (total 160)
+     * são preferidas a uma unidade de prioridade 50.
      */
-    Constraint scheduleHighestPriority(ConstraintFactory constraintFactory) {
+    Constraint maximizeScheduledPriority(ConstraintFactory constraintFactory) {
         return constraintFactory
-                .forEachIncludingUnassigned(StudyUnit.class)
-                .filter(unit -> unit.getPlacement() == null)
-                .penalize(
+                .forEach(StudyUnit.class)
+                .filter(unit -> unit.getPlacement() != null)
+                .reward(
                         HardMediumSoftScore.ONE_MEDIUM,
                         StudyUnit::getPriority)
-                .asConstraint("Schedule highest priority units");
-    }
-
-    /**
-     * Evita que uma unidade de prioridade inferior ocupe espaço
-     * enquanto uma unidade de prioridade superior está sem alocação.
-     *
-     * Essa regra ajuda o solver a abandonar soluções intermediárias
-     * que bloqueiam unidades mais importantes.
-     */
-    Constraint prioritizeHigherPriorityUnits(ConstraintFactory constraintFactory) {
-        return constraintFactory
-                .forEachIncludingUnassigned(StudyUnit.class)
-                .join(
-                        constraintFactory.forEachIncludingUnassigned(StudyUnit.class),
-                        Joiners.lessThan(StudyUnit::getId))
-                .filter((first, second) -> {
-                    boolean firstBlocksSecond =
-                            first.getPlacement() != null
-                                    && second.getPlacement() == null
-                                    && first.getPriority() < second.getPriority();
-
-                    boolean secondBlocksFirst =
-                            second.getPlacement() != null
-                                    && first.getPlacement() == null
-                                    && second.getPriority() < first.getPriority();
-
-                    return firstBlocksSecond || secondBlocksFirst;
-                })
-                .penalize(
-                        HardMediumSoftScore.ONE_MEDIUM,
-                        (first, second) -> Math.multiplyExact(
-                                first.getPlacement() == null
-                                        ? first.getPriority()
-                                        : second.getPriority(),
-                                BLOCKING_PRIORITY_SCALE))
-                .asConstraint("Prioritize higher priority units");
+                .asConstraint("Maximize scheduled priority");
     }
 
     /**
