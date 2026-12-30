@@ -70,6 +70,7 @@ WikiStudy
 | `ScheduleConvertor` | Validação e conversão dos dados |
 | `Timetable` | Modelo de planejamento |
 | `StudyUnit` | Unidade de estudo e variável de planejamento |
+| `CurriculumPosition` | Representação da posição da unidade na hierarquia curricular |
 | `StudyPlacement` | Horário e duração alocados |
 | `TimeGrain` | Possibilidade de início |
 | `AvailabilityWindow` | Janela de disponibilidade |
@@ -97,16 +98,44 @@ O Solver utiliza `HardMediumSoftScore`:
 | Nível | Objetivo |
 |---|---|
 | Hard | Respeitar as restrições obrigatórias |
-| Medium | Recompensar prioridades e controlar duração adicional enquanto existirem unidades não alocadas |
+| Medium | Recompensar prioridades, controlar duração adicional enquanto existirem unidades não alocadas e favorecer a sequência curricular |
 | Soft | Recompensar duração adicional conforme prioridade e preferir horários de início mais cedo |
 
 As unidades são ordenadas por prioridade decrescente na inicialização do modelo, como apoio à heurística de alocação.
 
+### Sequência curricular
+
+O WikiStudy organiza os conteúdos na seguinte hierarquia:
+
+```text
+Área
+ └── Módulo
+      └── Tema
+           └── Unidade temática
+                └── Tópico
+```
+
+Cada unidade de estudo informa sua posição curricular por meio de `curriculumPosition`.
+
+O Solver favorece a ordem curricular em três níveis:
+
+- Temas dentro do mesmo módulo.
+- Unidades temáticas dentro do mesmo tema.
+- Tópicos dentro da mesma unidade temática.
+
+Essa sequência é preferencial, não obrigatória. Uma inversão gera penalidade no score `Medium`, mas não impede a alocação.
+
+A preferência considera a ordem dos horários de início. Uma inversão ocorre quando uma unidade curricular posterior começa antes de uma unidade anterior. A regra não exige que a unidade anterior termine antes da seguinte.
+
+Áreas e módulos podem avançar em paralelo. A ordem registrada para esses níveis é informativa e não cria precedência entre eles.
+
+Dependências que exigem a conclusão de uma unidade antes do início de outra devem ser expressas por `prerequisiteIds`.
+
 ### Granularidade
 
-A configuração atual utiliza intervalos de 15 minutos para gerar horários candidatos.
+O campo `granularityInMinutes` define o intervalo entre os horários candidatos. No exemplo de configuração, utiliza-se uma granularidade de 15 minutos.
 
-As durações também são incrementadas em 15 minutos, a partir da duração mínima de cada unidade.
+As durações também são incrementadas em 15 minutos, a partir da duração mínima de cada unidade. Esse incremento é independente da granularidade utilizada para gerar os horários candidatos.
 
 ### Unidades fixadas
 
@@ -120,13 +149,25 @@ Uma unidade pode ser marcada como `pinned`.
   "priority": 90,
   "prerequisiteIds": [],
   "startDateTime": "2027-01-04T19:00:00-03:00",
-  "pinned": true
+  "pinned": true,
+  "curriculumPosition": {
+    "areaId": "LC",
+    "areaOrder": 1,
+    "moduleId": "lingua-portuguesa",
+    "moduleOrder": 1,
+    "themeId": "usos-da-lingua",
+    "themeOrder": 1,
+    "thematicUnitId": "usos-em-contexto",
+    "thematicUnitOrder": 1,
+    "topicId": "variacao-linguistica",
+    "topicOrder": 1
+  }
 }
 ```
 
 O horário e a duração são preservados.
 
-Conflitos entre unidades fixadas são identificados antes da criação do dataset e retornam HTTP 400.
+Conflitos entre unidades fixadas são identificados antes da criação do dataset e retornam HTTP `400`.
 
 ## 5. API
 
@@ -167,19 +208,45 @@ Content-Type: application/json
         "minDurationInMinutes": 45,
         "priority": 90,
         "prerequisiteIds": [],
-        "pinned": false
+        "pinned": false,
+        "curriculumPosition": {
+          "areaId": "LC",
+          "areaOrder": 1,
+          "moduleId": "lingua-portuguesa",
+          "moduleOrder": 1,
+          "themeId": "usos-da-lingua",
+          "themeOrder": 1,
+          "thematicUnitId": "usos-em-contexto",
+          "thematicUnitOrder": 1,
+          "topicId": "variacao-linguistica",
+          "topicOrder": 1
+        }
       },
       {
         "id": "concept-002",
         "minDurationInMinutes": 30,
         "priority": 80,
-        "prerequisiteIds": ["concept-001"],
-        "pinned": false
+        "prerequisiteIds": [],
+        "pinned": false,
+        "curriculumPosition": {
+          "areaId": "LC",
+          "areaOrder": 1,
+          "moduleId": "lingua-portuguesa",
+          "moduleOrder": 1,
+          "themeId": "usos-da-lingua",
+          "themeOrder": 1,
+          "thematicUnitId": "usos-em-contexto",
+          "thematicUnitOrder": 1,
+          "topicId": "generos-textuais",
+          "topicOrder": 2
+        }
       }
     ]
   }
 }
 ```
+
+Nesse exemplo, as duas unidades pertencem à mesma unidade temática. `concept-001` possui `topicOrder` 1, enquanto `concept-002` possui `topicOrder` 2. Como não existe dependência explícita entre elas, o exemplo demonstra a preferência pela sequência curricular independentemente de `prerequisiteIds`.
 
 ### Campos principais
 
@@ -188,15 +255,67 @@ Content-Type: application/json
 | `contentVersion` | Versão dos dados de entrada |
 | `granularityInMinutes` | Intervalo entre horários candidatos |
 | `days` | Janelas de disponibilidade |
-| `id` | Identificador da unidade |
-| `minDurationInMinutes` | Duração mínima |
+| `id` | Identificador único da unidade de estudo |
+| `minDurationInMinutes` | Duração mínima da unidade, em minutos |
 | `allocatedDurationInMinutes` | Duração informada para unidades fixadas |
 | `priority` | Prioridade da unidade |
-| `prerequisiteIds` | Unidades que precisam ser concluídas antes |
+| `prerequisiteIds` | Identificadores dos conceitos que precisam ser concluídos antes da unidade |
 | `startDateTime` | Horário inicial, obrigatório para unidades fixadas |
 | `pinned` | Indica se a unidade deve permanecer fixada |
+| `curriculumPosition` | Posição curricular obrigatória da unidade |
 
-Para unidades livres, a duração é definida pelo Solver. O limite máximo é determinado internamente a partir da disponibilidade.
+### Posição curricular
+
+Toda unidade de estudo deve informar sua posição na estrutura curricular:
+
+```text
+Área
+ └── Módulo
+      └── Tema
+           └── Unidade temática
+                └── Tópico
+```
+
+O objeto `curriculumPosition` possui os seguintes campos:
+
+| Campo | Tipo | Descrição |
+|---|---|---|
+| `areaId` | String | Identificador da área |
+| `areaOrder` | Integer | Ordem informativa da área |
+| `moduleId` | String | Identificador do módulo |
+| `moduleOrder` | Integer | Ordem informativa do módulo dentro da área |
+| `themeId` | String | Identificador do tema |
+| `themeOrder` | Integer | Ordem do tema dentro do módulo |
+| `thematicUnitId` | String | Identificador da unidade temática |
+| `thematicUnitOrder` | Integer | Ordem da unidade temática dentro do tema |
+| `topicId` | String | Identificador do tópico |
+| `topicOrder` | Integer | Ordem do tópico dentro da unidade temática |
+
+Todos os identificadores são obrigatórios e todas as ordens devem ser maiores que zero.
+
+### Sequência curricular
+
+O Solver utiliza a posição curricular para favorecer a progressão dos estudos:
+
+- Temas seguem preferencialmente sua ordem dentro do mesmo módulo.
+- Unidades temáticas seguem preferencialmente sua ordem dentro do mesmo tema.
+- Tópicos seguem preferencialmente sua ordem dentro da mesma unidade temática.
+
+Essa sequência é preferencial, não obrigatória. Inversões geram penalidades no nível `Medium` do score, mas não impedem a alocação.
+
+A preferência considera os horários de início das unidades. Portanto, a unidade anterior não precisa terminar antes do início da seguinte para que a sequência seja considerada respeitada.
+
+Áreas e módulos podem avançar em paralelo. A ordem desses níveis é informativa e não estabelece precedência entre eles.
+
+A sequência curricular também não substitui `prerequisiteIds`. Os pré-requisitos representam dependências conceituais explícitas e continuam sendo restrições obrigatórias do planejamento.
+
+### Duração das unidades
+
+Para unidades livres, a duração é definida pelo Solver, respeitando a duração mínima e os incrementos de 15 minutos.
+
+O limite máximo é determinado internamente a partir das janelas de disponibilidade.
+
+Para unidades fixadas (`pinned: true`), o horário e a duração informados são preservados. Quando `allocatedDurationInMinutes` não é informado, utiliza-se a duração mínima.
 
 ### Resposta
 
@@ -307,6 +426,10 @@ Os testes de `TimetableConstraintProviderTest` verificam:
 - Duração mínima e adicional.
 - Alocação de unidades.
 - Restrições de horários.
+- Preferência pela ordem dos temas dentro do mesmo módulo.
+- Preferência pela ordem das unidades temáticas dentro do mesmo tema.
+- Preferência pela ordem dos tópicos dentro da mesma unidade temática.
+- Ausência de penalidade de sequência entre módulos diferentes.
 
 Executar:
 
@@ -325,6 +448,8 @@ Os arquivos JSON na raiz do projeto representam cinco cenários:
 | `test-payload-3.json` | Unidades fixadas | Preservação dos horários |
 | `test-payload-4.json` | Pré-requisitos impossíveis | Dependentes não alocadas |
 | `test-payload-5.json` | Conflito entre unidades fixadas | HTTP 400 |
+
+Todas as unidades desses arquivos devem conter `curriculumPosition`, pois esse campo é obrigatório na entrada da API.
 
 Exemplo:
 
@@ -411,6 +536,7 @@ timefoldservice/
     │   │       │   └── jackson/
     │   │       ├── domain/
     │   │       │   ├── AvailabilityWindow.java
+    │   │       │   ├── CurriculumPosition.java
     │   │       │   ├── StudyPlacement.java
     │   │       │   ├── StudyUnit.java
     │   │       │   ├── TimeGrain.java
@@ -439,9 +565,7 @@ timefoldservice/
 - Limitar a uma revisão por dia.
 - Definir agregação e prioridade de pré-requisitos compartilhados.
 - Implementar equilíbrio da carga entre dias.
-- Validar ciclos de dependência.
 - Criar testes automatizados de integração para os filtros e endpoints.
-- Avaliar a adoção da granularidade funcional de 10 minutos.
 
 ## 12. Princípio arquitetural
 

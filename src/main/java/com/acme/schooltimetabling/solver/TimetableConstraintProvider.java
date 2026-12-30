@@ -2,6 +2,7 @@ package com.acme.schooltimetabling.solver;
 
 import java.time.Duration;
 import java.time.OffsetDateTime;
+import java.util.Objects;
 
 import ai.timefold.solver.core.api.score.HardMediumSoftScore;
 import ai.timefold.solver.core.api.score.stream.Constraint;
@@ -10,6 +11,7 @@ import ai.timefold.solver.core.api.score.stream.ConstraintProvider;
 import ai.timefold.solver.core.api.score.stream.Joiners;
 
 import com.acme.schooltimetabling.domain.AvailabilityWindow;
+import com.acme.schooltimetabling.domain.CurriculumPosition;
 import com.acme.schooltimetabling.domain.StudyUnit;
 
 public class TimetableConstraintProvider implements ConstraintProvider {
@@ -30,6 +32,7 @@ public class TimetableConstraintProvider implements ConstraintProvider {
 
                 maximizeScheduledPriority(constraintFactory),
                 reduceDurationWhileUnitsAreUnscheduled(constraintFactory),
+                preferCurricularSequence(constraintFactory),
 
                 rewardAdditionalDuration(constraintFactory),
                 preferEarlierStartWithinAvailability(constraintFactory)
@@ -150,6 +153,129 @@ public class TimetableConstraintProvider implements ConstraintProvider {
                                         - scheduled.getMinDurationInMinutes(),
                                 UNSCHEDULED_DURATION_PENALTY))
                 .asConstraint("Reduce duration while units are unscheduled");
+    }
+
+    /**
+     * Prefere que as unidades sejam estudadas na ordem curricular.
+     *
+     * A preferência é aplicada somente entre elementos irmãos:
+     *
+     * - Temas do mesmo módulo.
+     * - Unidades temáticas do mesmo tema.
+     * - Tópicos da mesma unidade temática.
+     *
+     * A ordem não é obrigatória. Uma inversão gera uma penalidade
+     * Medium, permitindo que o solver escolha outra sequência
+     * quando necessário para melhorar o planejamento.
+     *
+     * Áreas e módulos podem avançar em paralelo.
+     */
+    Constraint preferCurricularSequence(ConstraintFactory constraintFactory) {
+        return constraintFactory
+                .forEachUniquePair(StudyUnit.class)
+                .filter(this::violatesCurricularSequence)
+                .penalize(HardMediumSoftScore.ONE_MEDIUM)
+                .asConstraint("Prefer curricular sequence");
+    }
+
+    /**
+     * Identifica inversões na sequência curricular entre duas unidades.
+     */
+    private boolean violatesCurricularSequence(
+            StudyUnit first,
+            StudyUnit second) {
+
+        CurriculumPosition firstPosition = first.getCurriculumPosition();
+        CurriculumPosition secondPosition = second.getCurriculumPosition();
+
+        /*
+         * Temas diferentes dentro do mesmo módulo.
+         */
+        boolean sameModule = Objects.equals(
+                firstPosition.areaId(),
+                secondPosition.areaId())
+                && Objects.equals(
+                        firstPosition.moduleId(),
+                        secondPosition.moduleId());
+
+        if (sameModule
+                && !Objects.equals(
+                        firstPosition.themeId(),
+                        secondPosition.themeId())) {
+
+            return startsOutOfOrder(
+                    first,
+                    firstPosition.themeOrder(),
+                    second,
+                    secondPosition.themeOrder());
+        }
+
+        /*
+         * Unidades temáticas diferentes dentro do mesmo tema.
+         */
+        boolean sameTheme = sameModule
+                && Objects.equals(
+                        firstPosition.themeId(),
+                        secondPosition.themeId());
+
+        if (sameTheme
+                && !Objects.equals(
+                        firstPosition.thematicUnitId(),
+                        secondPosition.thematicUnitId())) {
+
+            return startsOutOfOrder(
+                    first,
+                    firstPosition.thematicUnitOrder(),
+                    second,
+                    secondPosition.thematicUnitOrder());
+        }
+
+        /*
+         * Tópicos diferentes dentro da mesma unidade temática.
+         */
+        boolean sameThematicUnit = sameTheme
+                && Objects.equals(
+                        firstPosition.thematicUnitId(),
+                        secondPosition.thematicUnitId());
+
+        if (sameThematicUnit
+                && !Objects.equals(
+                        firstPosition.topicId(),
+                        secondPosition.topicId())) {
+
+            return startsOutOfOrder(
+                    first,
+                    firstPosition.topicOrder(),
+                    second,
+                    secondPosition.topicOrder());
+        }
+
+        return false;
+    }
+
+    /**
+     * Verifica se o elemento de ordem anterior começa depois
+     * do elemento de ordem posterior.
+     */
+    private boolean startsOutOfOrder(
+            StudyUnit first,
+            int firstOrder,
+            StudyUnit second,
+            int secondOrder) {
+
+        if (firstOrder == secondOrder) {
+            return false;
+        }
+
+        StudyUnit earlier = firstOrder < secondOrder
+                ? first
+                : second;
+
+        StudyUnit later = firstOrder < secondOrder
+                ? second
+                : first;
+
+        return start(earlier).isAfter(start(later));
     }
 
     /**

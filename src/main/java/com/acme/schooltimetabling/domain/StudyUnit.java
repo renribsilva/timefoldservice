@@ -2,6 +2,7 @@ package com.acme.schooltimetabling.domain;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
 import ai.timefold.solver.core.api.domain.common.PlanningId;
 import ai.timefold.solver.core.api.domain.entity.PlanningEntity;
@@ -27,6 +28,8 @@ public class StudyUnit {
 
     private boolean pinned;
 
+    private CurriculumPosition curriculumPosition;
+
     private List<TimeGrain> possibleStartTimes = new ArrayList<>();
 
     private List<AvailabilityWindow> possibleAvailabilityWindows = new ArrayList<>();
@@ -45,7 +48,8 @@ public class StudyUnit {
             int priority,
             List<String> prerequisiteIds,
             boolean pinned,
-            TimeGrain startTimeGrain) {
+            TimeGrain startTimeGrain,
+            CurriculumPosition curriculumPosition) {
 
         this(
                 id,
@@ -55,27 +59,8 @@ public class StudyUnit {
                 prerequisiteIds,
                 pinned,
                 startTimeGrain,
-                null);
-    }
-
-    public StudyUnit(
-            String id,
-            int minDurationInMinutes,
-            int maxDurationInMinutes,
-            int priority,
-            List<String> prerequisiteIds,
-            boolean pinned,
-            TimeGrain startTimeGrain) {
-
-        this(
-                id,
-                minDurationInMinutes,
-                maxDurationInMinutes,
-                priority,
-                prerequisiteIds,
-                pinned,
-                startTimeGrain,
-                null);
+                null,
+                curriculumPosition);
     }
 
     public StudyUnit(
@@ -86,16 +71,45 @@ public class StudyUnit {
             List<String> prerequisiteIds,
             boolean pinned,
             TimeGrain startTimeGrain,
-            Integer allocatedDurationInMinutes) {
+            CurriculumPosition curriculumPosition) {
+
+        this(
+                id,
+                minDurationInMinutes,
+                maxDurationInMinutes,
+                priority,
+                prerequisiteIds,
+                pinned,
+                startTimeGrain,
+                null,
+                curriculumPosition);
+    }
+
+    public StudyUnit(
+            String id,
+            int minDurationInMinutes,
+            int maxDurationInMinutes,
+            int priority,
+            List<String> prerequisiteIds,
+            boolean pinned,
+            TimeGrain startTimeGrain,
+            Integer allocatedDurationInMinutes,
+            CurriculumPosition curriculumPosition) {
 
         this.id = id;
         this.minDurationInMinutes = minDurationInMinutes;
         this.maxDurationInMinutes = maxDurationInMinutes;
         this.priority = priority;
+
         this.prerequisiteIds = prerequisiteIds != null
                 ? new ArrayList<>(prerequisiteIds)
                 : new ArrayList<>();
+
         this.pinned = pinned;
+
+        this.curriculumPosition = Objects.requireNonNull(
+                curriculumPosition,
+                "curriculumPosition não pode ser nulo.");
 
         if (startTimeGrain != null) {
             int duration = allocatedDurationInMinutes != null
@@ -190,6 +204,16 @@ public class StudyUnit {
         this.possibleAvailabilityWindows = possibleAvailabilityWindows != null
                 ? new ArrayList<>(possibleAvailabilityWindows)
                 : new ArrayList<>();
+    }
+
+    public CurriculumPosition getCurriculumPosition() {
+        return curriculumPosition;
+    }
+
+    public void setCurriculumPosition(CurriculumPosition curriculumPosition) {
+        this.curriculumPosition = Objects.requireNonNull(
+                curriculumPosition,
+                "curriculumPosition não pode ser nulo.");
     }
 
     public String getId() {

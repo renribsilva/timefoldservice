@@ -156,7 +156,8 @@ public class ScheduleConvertor implements
                             : unit.prerequisiteIds(),
                     unit.pinned(),
                     startTimeGrain,
-                    initialDuration);
+                    initialDuration,
+                    unit.curriculumPosition());
 
             studyUnits.add(studyUnit);
         }
@@ -201,7 +202,8 @@ public class ScheduleConvertor implements
                             unit.getPriority(),
                             unit.getPrerequisiteIds(),
                             startDateTime,
-                            unit.isPinned()));
+                            unit.isPinned(),
+                            unit.getCurriculumPosition()));
         }
 
         return new ScheduleRequest(
@@ -242,7 +244,8 @@ public class ScheduleConvertor implements
                             original.priority(),
                             original.prerequisiteIds(),
                             optimized.startDateTime(),
-                            original.pinned()));
+                            original.pinned(),
+                            original.curriculumPosition()));
         }
 
         return new ScheduleRequest(
@@ -338,6 +341,8 @@ public class ScheduleConvertor implements
                                 + unit.id());
             }
 
+            validateCurriculumPosition(unit);
+
             validatePinnedDuration(unit);
 
             validatePinnedAvailability(input, unit);
@@ -371,6 +376,75 @@ public class ScheduleConvertor implements
                         "Uma unidade não pode ser pré-requisito dela mesma: "
                                 + unit.id());
             }
+        }
+    }
+
+    /**
+     * Valida a posição curricular obrigatória da unidade.
+     */
+    private void validateCurriculumPosition(
+            ScheduleRequest.StudyUnitRequest unit) {
+
+        var position = unit.curriculumPosition();
+
+        if (position == null) {
+            throw new IllegalArgumentException(
+                    "curriculumPosition é obrigatório para a unidade: "
+                            + unit.id());
+        }
+
+        validateCurriculumLevel(
+                position.areaId(),
+                position.areaOrder(),
+                "área",
+                unit.id());
+
+        validateCurriculumLevel(
+                position.moduleId(),
+                position.moduleOrder(),
+                "módulo",
+                unit.id());
+
+        validateCurriculumLevel(
+                position.themeId(),
+                position.themeOrder(),
+                "tema",
+                unit.id());
+
+        validateCurriculumLevel(
+                position.thematicUnitId(),
+                position.thematicUnitOrder(),
+                "unidade temática",
+                unit.id());
+
+        validateCurriculumLevel(
+                position.topicId(),
+                position.topicOrder(),
+                "tópico",
+                unit.id());
+    }
+
+    /**
+     * Valida identificador e ordem de um nível curricular.
+     */
+    private void validateCurriculumLevel(
+            String id,
+            int order,
+            String level,
+            String unitId) {
+
+        if (id == null || id.isBlank()) {
+            throw new IllegalArgumentException(
+                    "O identificador do nível curricular "
+                            + level + " é obrigatório na unidade: "
+                            + unitId);
+        }
+
+        if (order <= 0) {
+            throw new IllegalArgumentException(
+                    "A ordem do nível curricular "
+                            + level + " deve ser maior que zero na unidade: "
+                            + unitId);
         }
     }
 
@@ -412,7 +486,8 @@ public class ScheduleConvertor implements
 
                 if (overlaps) {
                     throw new IllegalArgumentException(
-                            "As unidades fixadas possuem horários sobrepostos: "
+                            "As unidades fixadas possuem horários "
+                                    + "sobrepostos: "
                                     + first.id()
                                     + " e "
                                     + second.id()

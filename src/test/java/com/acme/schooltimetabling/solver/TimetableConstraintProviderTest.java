@@ -17,6 +17,7 @@ import ai.timefold.solver.core.config.solver.SolverConfig;
 import org.junit.jupiter.api.Test;
 
 import com.acme.schooltimetabling.domain.AvailabilityWindow;
+import com.acme.schooltimetabling.domain.CurriculumPosition;
 import com.acme.schooltimetabling.domain.StudyPlacement;
 import com.acme.schooltimetabling.domain.StudyUnit;
 import com.acme.schooltimetabling.domain.TimeGrain;
@@ -29,6 +30,16 @@ class TimetableConstraintProviderTest {
 
     private static final AvailabilityWindow ONE_HOUR =
             new AvailabilityWindow(SEVEN_PM, SEVEN_PM.plusMinutes(60));
+
+    private static final CurriculumPosition DEFAULT_CURRICULUM_POSITION =
+            curriculumPosition(
+                    "default-module",
+                    "default-theme",
+                    1,
+                    "default-thematic-unit",
+                    1,
+                    "default-topic",
+                    1);
 
     private final ConstraintVerifier<TimetableConstraintProvider, Timetable> verifier =
             ConstraintVerifier.build(
@@ -193,6 +204,273 @@ class TimetableConstraintProviderTest {
                 .given(ONE_HOUR, unit)
                 .penalizesBy(0);
     }
+
+    // ---------------------------------------------------------
+    // Sequência curricular
+    // ---------------------------------------------------------
+
+    @Test
+    void curricularSequencePrefersEarlierThemeWithinSameModule() {
+
+        StudyUnit firstTheme = unitWithCurriculum(
+                "theme-1",
+                15,
+                1,
+                0,
+                curriculumPosition(
+                        "portuguese",
+                        "theme-1",
+                        1,
+                        "unit-1",
+                        1,
+                        "topic-1",
+                        1));
+
+        StudyUnit secondTheme = unitWithCurriculum(
+                "theme-2",
+                15,
+                1,
+                15,
+                curriculumPosition(
+                        "portuguese",
+                        "theme-2",
+                        2,
+                        "unit-2",
+                        1,
+                        "topic-2",
+                        1));
+
+        verifier.verifyThat(
+                TimetableConstraintProvider::preferCurricularSequence)
+                .given(firstTheme, secondTheme)
+                .penalizesBy(0);
+    }
+
+    @Test
+    void curricularSequencePenalizesThemeOutOfOrderWithinSameModule() {
+
+        StudyUnit firstTheme = unitWithCurriculum(
+                "theme-1",
+                15,
+                1,
+                15,
+                curriculumPosition(
+                        "portuguese",
+                        "theme-1",
+                        1,
+                        "unit-1",
+                        1,
+                        "topic-1",
+                        1));
+
+        StudyUnit secondTheme = unitWithCurriculum(
+                "theme-2",
+                15,
+                1,
+                0,
+                curriculumPosition(
+                        "portuguese",
+                        "theme-2",
+                        2,
+                        "unit-2",
+                        1,
+                        "topic-2",
+                        1));
+
+        verifier.verifyThat(
+                TimetableConstraintProvider::preferCurricularSequence)
+                .given(firstTheme, secondTheme)
+                .penalizesBy(1);
+    }
+
+    @Test
+    void curricularSequencePrefersEarlierThematicUnitWithinSameTheme() {
+
+        StudyUnit firstUnit = unitWithCurriculum(
+                "unit-1",
+                15,
+                1,
+                0,
+                curriculumPosition(
+                        "portuguese",
+                        "theme-1",
+                        1,
+                        "unit-1",
+                        1,
+                        "topic-1",
+                        1));
+
+        StudyUnit secondUnit = unitWithCurriculum(
+                "unit-2",
+                15,
+                1,
+                15,
+                curriculumPosition(
+                        "portuguese",
+                        "theme-1",
+                        1,
+                        "unit-2",
+                        2,
+                        "topic-2",
+                        1));
+
+        verifier.verifyThat(
+                TimetableConstraintProvider::preferCurricularSequence)
+                .given(firstUnit, secondUnit)
+                .penalizesBy(0);
+    }
+
+    @Test
+    void curricularSequencePenalizesThematicUnitOutOfOrderWithinSameTheme() {
+
+        StudyUnit firstUnit = unitWithCurriculum(
+                "unit-1",
+                15,
+                1,
+                15,
+                curriculumPosition(
+                        "portuguese",
+                        "theme-1",
+                        1,
+                        "unit-1",
+                        1,
+                        "topic-1",
+                        1));
+
+        StudyUnit secondUnit = unitWithCurriculum(
+                "unit-2",
+                15,
+                1,
+                0,
+                curriculumPosition(
+                        "portuguese",
+                        "theme-1",
+                        1,
+                        "unit-2",
+                        2,
+                        "topic-2",
+                        1));
+
+        verifier.verifyThat(
+                TimetableConstraintProvider::preferCurricularSequence)
+                .given(firstUnit, secondUnit)
+                .penalizesBy(1);
+    }
+
+    @Test
+    void curricularSequencePrefersEarlierTopicWithinSameThematicUnit() {
+
+        StudyUnit firstTopic = unitWithCurriculum(
+                "topic-1",
+                15,
+                1,
+                0,
+                curriculumPosition(
+                        "portuguese",
+                        "theme-1",
+                        1,
+                        "unit-1",
+                        1,
+                        "topic-1",
+                        1));
+
+        StudyUnit secondTopic = unitWithCurriculum(
+                "topic-2",
+                15,
+                1,
+                15,
+                curriculumPosition(
+                        "portuguese",
+                        "theme-1",
+                        1,
+                        "unit-1",
+                        1,
+                        "topic-2",
+                        2));
+
+        verifier.verifyThat(
+                TimetableConstraintProvider::preferCurricularSequence)
+                .given(firstTopic, secondTopic)
+                .penalizesBy(0);
+    }
+
+    @Test
+    void curricularSequencePenalizesTopicOutOfOrderWithinSameThematicUnit() {
+
+        StudyUnit firstTopic = unitWithCurriculum(
+                "topic-1",
+                15,
+                1,
+                15,
+                curriculumPosition(
+                        "portuguese",
+                        "theme-1",
+                        1,
+                        "unit-1",
+                        1,
+                        "topic-1",
+                        1));
+
+        StudyUnit secondTopic = unitWithCurriculum(
+                "topic-2",
+                15,
+                1,
+                0,
+                curriculumPosition(
+                        "portuguese",
+                        "theme-1",
+                        1,
+                        "unit-1",
+                        1,
+                        "topic-2",
+                        2));
+
+        verifier.verifyThat(
+                TimetableConstraintProvider::preferCurricularSequence)
+                .given(firstTopic, secondTopic)
+                .penalizesBy(1);
+    }
+
+    @Test
+    void curricularSequenceDoesNotOrderDifferentModules() {
+
+        StudyUnit portuguese = unitWithCurriculum(
+                "portuguese-theme-2",
+                15,
+                1,
+                0,
+                curriculumPosition(
+                        "portuguese",
+                        "theme-2",
+                        2,
+                        "unit-1",
+                        1,
+                        "topic-1",
+                        1));
+
+        StudyUnit art = unitWithCurriculum(
+                "art-theme-1",
+                15,
+                1,
+                15,
+                curriculumPosition(
+                        "art",
+                        "theme-1",
+                        1,
+                        "unit-1",
+                        1,
+                        "topic-1",
+                        1));
+
+        verifier.verifyThat(
+                TimetableConstraintProvider::preferCurricularSequence)
+                .given(portuguese, art)
+                .penalizesBy(0);
+    }
+
+    // ---------------------------------------------------------
+    // Testes de alocação
+    // ---------------------------------------------------------
 
     @Test
     void solverSchedulesUnitThatExactlyFitsAvailability() {
@@ -434,6 +712,55 @@ class TimetableConstraintProviderTest {
         assertNoOverlaps(List.of(concept001, concept002, concept004));
     }
 
+    // ---------------------------------------------------------
+    // Helpers
+    // ---------------------------------------------------------
+
+    private static CurriculumPosition curriculumPosition(
+            String moduleId,
+            String themeId,
+            int themeOrder,
+            String thematicUnitId,
+            int thematicUnitOrder,
+            String topicId,
+            int topicOrder) {
+
+        return new CurriculumPosition(
+                "LC",
+                1,
+                moduleId,
+                1,
+                themeId,
+                themeOrder,
+                thematicUnitId,
+                thematicUnitOrder,
+                topicId,
+                topicOrder);
+    }
+
+    private static StudyUnit unitWithCurriculum(
+            String id,
+            int duration,
+            int priority,
+            Integer offset,
+            CurriculumPosition curriculumPosition) {
+
+        TimeGrain start = offset == null
+                ? null
+                : new TimeGrain(SEVEN_PM.plusMinutes(offset));
+
+        return new StudyUnit(
+                id,
+                duration,
+                duration,
+                priority,
+                List.of(),
+                false,
+                start,
+                null,
+                curriculumPosition);
+    }
+
     private static void assertWithinAvailability(
             StudyUnit unit,
             List<AvailabilityWindow> windows) {
@@ -548,7 +875,9 @@ class TimetableConstraintProviderTest {
                 priority,
                 List.of(prerequisiteIds),
                 false,
-                start);
+                start,
+                null,
+                DEFAULT_CURRICULUM_POSITION);
     }
 
     private static StudyUnit unitWithRange(
@@ -570,6 +899,8 @@ class TimetableConstraintProviderTest {
                 priority,
                 List.of(prerequisiteIds),
                 false,
-                start);
+                start,
+                null,
+                DEFAULT_CURRICULUM_POSITION);
     }
 }

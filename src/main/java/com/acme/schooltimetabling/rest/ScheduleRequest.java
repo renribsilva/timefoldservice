@@ -6,6 +6,7 @@ import java.util.List;
 import ai.timefold.solver.service.definition.api.dto.dataset.ModelInput;
 import ai.timefold.solver.service.definition.api.dto.dataset.ModelOutput;
 
+import com.acme.schooltimetabling.domain.CurriculumPosition;
 import com.fasterxml.jackson.annotation.JsonSetter;
 import com.fasterxml.jackson.annotation.Nulls;
 
@@ -31,6 +32,7 @@ public record ScheduleRequest(
             int priority,
             List<String> prerequisiteIds,
             @JsonSetter(nulls = Nulls.SET) OffsetDateTime startDateTime,
-            boolean pinned) {
+            boolean pinned,
+            CurriculumPosition curriculumPosition) {
     }
 }

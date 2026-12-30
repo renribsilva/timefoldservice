@@ -1,0 +1,368 @@
+diff --git a/src/main/java/com/acme/schooltimetabling/domain/CurriculumPosition.java b/src/main/java/com/acme/schooltimetabling/domain/CurriculumPosition.java
+new file mode 100644
+--- /dev/null
++++ b/src/main/java/com/acme/schooltimetabling/domain/CurriculumPosition.java
+@@ -0,0 +1,16 @@
++package com.acme.schooltimetabling.domain;
++
++/**
++ * Posição de uma unidade na hierarquia curricular do WikiStudy.
++ * A ordem é comparada somente entre elementos irmãos.
++ */
++public record CurriculumPosition(
++        String areaId,
++        String moduleId,
++        String themeId,
++        Integer themeOrder,
++        String thematicUnitId,
++        Integer thematicUnitOrder,
++        String topicId,
++        Integer topicOrder) {
++}
+diff --git a/src/main/java/com/acme/schooltimetabling/domain/StudyUnit.java b/src/main/java/com/acme/schooltimetabling/domain/StudyUnit.java
+index c292ffe894ee193508374e04d420f92dba4c552c..0000000000000000000000000000000000000000 100644
+--- a/src/main/java/com/acme/schooltimetabling/domain/StudyUnit.java
++++ b/src/main/java/com/acme/schooltimetabling/domain/StudyUnit.java
+@@ -28,5 +28,7 @@ public class StudyUnit {
+     private boolean pinned;
+ 
++    private CurriculumPosition curriculumPosition;
++
+     private List<TimeGrain> possibleStartTimes = new ArrayList<>();
+ 
+     private List<AvailabilityWindow> possibleAvailabilityWindows = new ArrayList<>();
+@@ -240,4 +242,12 @@ public class StudyUnit {
+     public void setPinned(boolean pinned) {
+         this.pinned = pinned;
+     }
++
++    public CurriculumPosition getCurriculumPosition() {
++        return curriculumPosition;
++    }
++
++    public void setCurriculumPosition(CurriculumPosition curriculumPosition) {
++        this.curriculumPosition = curriculumPosition;
++    }
+ }
+diff --git a/src/main/java/com/acme/schooltimetabling/rest/ScheduleRequest.java b/src/main/java/com/acme/schooltimetabling/rest/ScheduleRequest.java
+index 716d3d5694443a0cc81fadf4c9c5e2f8fedce889..0000000000000000000000000000000000000000 100644
+--- a/src/main/java/com/acme/schooltimetabling/rest/ScheduleRequest.java
++++ b/src/main/java/com/acme/schooltimetabling/rest/ScheduleRequest.java
+@@ -7,6 +7,8 @@ import ai.timefold.solver.service.definition.api.dto.dataset.ModelOutput;
+ import com.fasterxml.jackson.annotation.JsonSetter;
+ import com.fasterxml.jackson.annotation.Nulls;
+ 
++import com.acme.schooltimetabling.domain.CurriculumPosition;
++
+ public record ScheduleRequest(
+         String contentVersion,
+         TimeConfigurationRequest timeConfiguration,
+@@ -31,6 +33,19 @@ public record ScheduleRequest(
+             int priority,
+             List<String> prerequisiteIds,
+             @JsonSetter(nulls = Nulls.SET) OffsetDateTime startDateTime,
+-            boolean pinned) {
++            boolean pinned,
++            @JsonSetter(nulls = Nulls.SET) CurriculumPosition curriculumPosition) {
++
++        public StudyUnitRequest(
++                String id,
++                int minDurationInMinutes,
++                Integer allocatedDurationInMinutes,
++                int priority,
++                List<String> prerequisiteIds,
++                OffsetDateTime startDateTime,
++                boolean pinned) {
++            this(id, minDurationInMinutes, allocatedDurationInMinutes, priority,
++                    prerequisiteIds, startDateTime, pinned, null);
++        }
+     }
+ }
+diff --git a/src/main/java/com/acme/schooltimetabling/rest/ScheduleConvertor.java b/src/main/java/com/acme/schooltimetabling/rest/ScheduleConvertor.java
+index 4a5824b12162370be566ede3f5179a13be88e77d..0000000000000000000000000000000000000000 100644
+--- a/src/main/java/com/acme/schooltimetabling/rest/ScheduleConvertor.java
++++ b/src/main/java/com/acme/schooltimetabling/rest/ScheduleConvertor.java
+@@ -159,4 +159,5 @@ public class ScheduleConvertor implements
+                     initialDuration);
+ 
++            studyUnit.setCurriculumPosition(unit.curriculumPosition());
+             studyUnits.add(studyUnit);
+         }
+@@ -201,5 +202,6 @@ public class ScheduleConvertor implements
+                             unit.getPriority(),
+                             unit.getPrerequisiteIds(),
+                             startDateTime,
+-                            unit.isPinned()));
++                            unit.isPinned(),
++                            unit.getCurriculumPosition()));
+         }
+@@ -242,5 +244,6 @@ public class ScheduleConvertor implements
+                             original.priority(),
+                             original.prerequisiteIds(),
+                             optimized.startDateTime(),
+-                            original.pinned()));
++                            original.pinned(),
++                            original.curriculumPosition()));
+         }
+diff --git a/src/main/java/com/acme/schooltimetabling/solver/TimetableConstraintProvider.java b/src/main/java/com/acme/schooltimetabling/solver/TimetableConstraintProvider.java
+index 935d9027f2106be31b95fdb88fb66b42ac056168..0000000000000000000000000000000000000000 100644
+--- a/src/main/java/com/acme/schooltimetabling/solver/TimetableConstraintProvider.java
++++ b/src/main/java/com/acme/schooltimetabling/solver/TimetableConstraintProvider.java
+@@ -9,6 +9,7 @@ import ai.timefold.solver.core.api.score.stream.ConstraintProvider;
+ import ai.timefold.solver.core.api.score.stream.Joiners;
+ 
+ import com.acme.schooltimetabling.domain.AvailabilityWindow;
++import com.acme.schooltimetabling.domain.CurriculumPosition;
+ import com.acme.schooltimetabling.domain.StudyUnit;
+ 
+ public class TimetableConstraintProvider implements ConstraintProvider {
+@@ -28,5 +29,6 @@ public class TimetableConstraintProvider implements ConstraintProvider {
+                 respectPrerequisites(constraintFactory),
+                 consistentAssignmentAndDuration(constraintFactory),
++                preferCurricularSequence(constraintFactory),
+ 
+                 maximizeScheduledPriority(constraintFactory),
+                 reduceDurationWhileUnitsAreUnscheduled(constraintFactory),
+@@ -108,6 +110,87 @@ public class TimetableConstraintProvider implements ConstraintProvider {
+                 .penalize(HardMediumSoftScore.ONE_HARD)
+                 .asConstraint("Consistent assignment and duration");
+     }
++
++    /**
++     * Favorece a ordem curricular entre temas, unidades temáticas e tópicos.
++     * A penalidade é Medium: a sequência pode ser quebrada quando necessário.
++     */
++    Constraint preferCurricularSequence(ConstraintFactory constraintFactory) {
++        return constraintFactory
++                .forEachUniquePair(StudyUnit.class)
++                .filter((first, second) -> first.getPlacement() != null
++                        && second.getPlacement() != null
++                        && isCurricularOrderInverted(first, second))
++                .penalize(HardMediumSoftScore.ONE_MEDIUM)
++                .asConstraint("Prefer curricular sequence");
++    }
++
++    private boolean isCurricularOrderInverted(StudyUnit first, StudyUnit second) {
++        int comparison = compareCurricularPosition(
++                first.getCurriculumPosition(),
++                second.getCurriculumPosition());
++
++        if (comparison < 0) {
++            return start(first).isAfter(start(second));
++        }
++        if (comparison > 0) {
++            return start(second).isAfter(start(first));
++        }
++        return false;
++    }
++
++    /**
++     * Compara somente elementos irmãos: temas no mesmo módulo, unidades
++     * temáticas no mesmo tema e tópicos na mesma unidade temática.
++     */
++    private int compareCurricularPosition(
++            CurriculumPosition first,
++            CurriculumPosition second) {
++
++        if (first == null || second == null
++                || !sameId(first.areaId(), second.areaId())
++                || !sameId(first.moduleId(), second.moduleId())) {
++            return 0;
++        }
++
++        if (!present(first.themeId()) || !present(second.themeId())) {
++            return 0;
++        }
++        if (!first.themeId().equals(second.themeId())) {
++            return compareOrder(first.themeOrder(), second.themeOrder());
++        }
++
++        if (!present(first.thematicUnitId()) || !present(second.thematicUnitId())) {
++            return 0;
++        }
++        if (!first.thematicUnitId().equals(second.thematicUnitId())) {
++            return compareOrder(first.thematicUnitOrder(), second.thematicUnitOrder());
++        }
++
++        if (!present(first.topicId()) || !present(second.topicId())) {
++            return 0;
++        }
++        if (!first.topicId().equals(second.topicId())) {
++            return compareOrder(first.topicOrder(), second.topicOrder());
++        }
++
++        return 0;
++    }
++
++    private static int compareOrder(Integer first, Integer second) {
++        if (first == null || second == null || first.equals(second)) {
++            return 0;
++        }
++        return Integer.compare(first, second);
++    }
++
++    private static boolean sameId(String first, String second) {
++        return present(first) && first.equals(second);
++    }
++
++    private static boolean present(String value) {
++        return value != null && !value.isBlank();
++    }
+ 
+     /**
+      * Maximiza a soma das prioridades das unidades alocadas.
+diff --git a/src/test/java/com/acme/schooltimetabling/solver/TimetableConstraintProviderTest.java b/src/test/java/com/acme/schooltimetabling/solver/TimetableConstraintProviderTest.java
+index d1fcd886b58ced419932f6463188f9b89aba797c..0000000000000000000000000000000000000000 100644
+--- a/src/test/java/com/acme/schooltimetabling/solver/TimetableConstraintProviderTest.java
++++ b/src/test/java/com/acme/schooltimetabling/solver/TimetableConstraintProviderTest.java
+@@ -17,3 +17,4 @@ import org.junit.jupiter.api.Test;
+ import com.acme.schooltimetabling.domain.AvailabilityWindow;
++import com.acme.schooltimetabling.domain.CurriculumPosition;
+ import com.acme.schooltimetabling.domain.StudyPlacement;
+ import com.acme.schooltimetabling.domain.StudyUnit;
+@@ -194,5 +195,89 @@ class TimetableConstraintProviderTest {
+                 .penalizesBy(0);
+     }
+ 
++    @Test
++    void laterThemeBeforeEarlierThemeIsPenalized() {
++        StudyUnit earlier = curricularUnit("theme-1", 30,
++                new CurriculumPosition("LC", "portugues", "theme-1", 1,
++                        null, null, null, null));
++        StudyUnit later = curricularUnit("theme-2", 0,
++                new CurriculumPosition("LC", "portugues", "theme-2", 2,
++                        null, null, null, null));
++
++        verifier.verifyThat(TimetableConstraintProvider::preferCurricularSequence)
++                .given(earlier, later)
++                .penalizesBy(1);
++    }
++
++    @Test
++    void themesInOrderAreNotPenalized() {
++        StudyUnit earlier = curricularUnit("theme-1", 0,
++                new CurriculumPosition("LC", "portugues", "theme-1", 1,
++                        null, null, null, null));
++        StudyUnit later = curricularUnit("theme-2", 30,
++                new CurriculumPosition("LC", "portugues", "theme-2", 2,
++                        null, null, null, null));
++
++        verifier.verifyThat(TimetableConstraintProvider::preferCurricularSequence)
++                .given(earlier, later)
++                .penalizesBy(0);
++    }
++
++    @Test
++    void thematicUnitsAreOrderedWithinTheirTheme() {
++        StudyUnit earlier = curricularUnit("unit-1", 30,
++                new CurriculumPosition("LC", "portugues", "theme-1", 1,
++                        "unit-1", 1, null, null));
++        StudyUnit later = curricularUnit("unit-2", 0,
++                new CurriculumPosition("LC", "portugues", "theme-1", 1,
++                        "unit-2", 2, null, null));
++
++        verifier.verifyThat(TimetableConstraintProvider::preferCurricularSequence)
++                .given(earlier, later)
++                .penalizesBy(1);
++    }
++
++    @Test
++    void topicsAreOrderedWithinTheirThematicUnit() {
++        StudyUnit earlier = curricularUnit("topic-1", 30,
++                new CurriculumPosition("LC", "portugues", "theme-1", 1,
++                        "unit-1", 1, "topic-1", 1));
++        StudyUnit later = curricularUnit("topic-2", 0,
++                new CurriculumPosition("LC", "portugues", "theme-1", 1,
++                        "unit-1", 1, "topic-2", 2));
++
++        verifier.verifyThat(TimetableConstraintProvider::preferCurricularSequence)
++                .given(earlier, later)
++                .penalizesBy(1);
++    }
++
++    @Test
++    void modulesRemainIndependent() {
++        StudyUnit portuguese = curricularUnit("topic-1", 30,
++                new CurriculumPosition("LC", "portugues", "theme-1", 1,
++                        "unit-1", 1, "topic-1", 1));
++        StudyUnit arts = curricularUnit("topic-2", 0,
++                new CurriculumPosition("LC", "arte", "theme-1", 1,
++                        "unit-1", 1, "topic-2", 2));
++
++        verifier.verifyThat(TimetableConstraintProvider::preferCurricularSequence)
++                .given(portuguese, arts)
++                .penalizesBy(0);
++    }
++
++    @Test
++    void unassignedUnitsDoNotCreateCurricularOrderPenalty() {
++        StudyUnit earlier = curricularUnit("theme-1", null,
++                new CurriculumPosition("LC", "portugues", "theme-1", 1,
++                        null, null, null, null));
++        StudyUnit later = curricularUnit("theme-2", 0,
++                new CurriculumPosition("LC", "portugues", "theme-2", 2,
++                        null, null, null, null));
++
++        verifier.verifyThat(TimetableConstraintProvider::preferCurricularSequence)
++                .given(earlier, later)
++                .penalizesBy(0);
++    }
++
+     @Test
+     void solverSchedulesUnitThatExactlyFitsAvailability() {
+@@ -550,11 +635,24 @@ class TimetableConstraintProviderTest {
+                 false,
+                 start);
+     }
++
++    private static StudyUnit curricularUnit(
++            String id,
++            Integer offset,
++            CurriculumPosition curriculumPosition) {
++        TimeGrain start = offset == null
++                ? null
++                : new TimeGrain(SEVEN_PM.plusMinutes(offset));
++        StudyUnit unit = new StudyUnit(
++                id, 30, 30, 1, List.of(), false, start);
++        unit.setCurriculumPosition(curriculumPosition);
++        return unit;
++    }
+ 
+     private static StudyUnit unitWithRange(
+             String id,
+             int minimum,
+             int maximum,
+             int priority,
+             Integer offset,
+             String... prerequisiteIds) {
+diff --git a/README.md b/README.md
+index 15d8225d74e1c83cdb57906c7699f1581bfd1bb1..0000000000000000000000000000000000000000 100644
+--- a/README.md
++++ b/README.md
+@@ -97,7 +97,9 @@ | Nível | Objetivo |
+ | Nível | Objetivo |
+ |---|---|
+ | Hard | Respeitar as restrições obrigatórias |
+-| Medium | Recompensar prioridades e controlar duração adicional enquanto existirem unidades não alocadas |
++| Medium | Recompensar prioridades, controlar duração adicional enquanto existirem unidades não alocadas e favorecer a ordem curricular |
+ | Soft | Recompensar duração adicional conforme prioridade e preferir horários de início mais cedo |
+ 
+ As unidades são ordenadas por prioridade decrescente na inicialização do modelo, como apoio à heurística de alocação.
++
++A posição curricular opcional de cada unidade informa `areaId`, `moduleId`, `themeId` e sua ordem, além de `thematicUnitId`/`thematicUnitOrder` e `topicId`/`topicOrder`. O Solver favorece a ordem entre temas do mesmo módulo, unidades temáticas do mesmo tema e tópicos da mesma unidade temática. Essa preferência não cria dependências entre áreas ou módulos e não impede inversões quando necessárias.
+@@ -194,4 +196,5 @@ | `priority` | Prioridade da unidade |
+ | `priority` | Prioridade da unidade |
+ | `prerequisiteIds` | Unidades que precisam ser concluídas antes |
++| `curriculumPosition` | Posição curricular opcional e ordens dos elementos na hierarquia |
+ | `startDateTime` | Horário inicial, obrigatório para unidades fixadas |
+ | `pinned` | Indica se a unidade deve permanecer fixada |
+@@ -436,9 +439,7 @@ ## 11. Próximas evoluções
+ - Implementar sessões de revisão espaçada.
+ - Limitar a uma revisão por dia.
+ - Definir agregação e prioridade de pré-requisitos compartilhados.
+ - Implementar equilíbrio da carga entre dias.
+-- Validar ciclos de dependência.
+ - Criar testes automatizados de integração para os filtros e endpoints.
+-- Avaliar a adoção da granularidade funcional de 10 minutos.
+ 
+ ## 12. Princípio arquitetural
