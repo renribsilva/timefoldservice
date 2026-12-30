@@ -1,0 +1,780 @@
+diff --git a/src/main/java/com/acme/schooltimetabling/domain/CurriculumPosition.java b/src/main/java/com/acme/schooltimetabling/domain/CurriculumPosition.java
+new file mode 100644
+--- /dev/null
++++ b/src/main/java/com/acme/schooltimetabling/domain/CurriculumPosition.java
+@@ -0,0 +1,20 @@
++package com.acme.schooltimetabling.domain;
++
++/**
++ * Identifica a posição curricular de uma unidade dentro da hierarquia
++ * Área -> Módulo -> Tema -> Unidade temática -> Tópico.
++ *
++ * Os campos de ordem são usados somente entre elementos irmãos:
++ * temas no mesmo módulo, unidades temáticas no mesmo tema e tópicos
++ * na mesma unidade temática.
++ */
++public record CurriculumPosition(
++        String areaId,
++        String moduleId,
++        String themeId,
++        Integer themeOrder,
++        String thematicUnitId,
++        Integer thematicUnitOrder,
++        String topicId,
++        Integer topicOrder) {
++}
+diff --git a/src/main/java/com/acme/schooltimetabling/domain/StudyUnit.java b/src/main/java/com/acme/schooltimetabling/domain/StudyUnit.java
+--- a/src/main/java/com/acme/schooltimetabling/domain/StudyUnit.java
++++ b/src/main/java/com/acme/schooltimetabling/domain/StudyUnit.java
+@@ -27,4 +27,6 @@ public class StudyUnit {
+ 
+     private boolean pinned;
+ 
++    private CurriculumPosition curriculumPosition;
++
+     private List<TimeGrain> possibleStartTimes = new ArrayList<>();
+@@ -77,5 +79,28 @@ public class StudyUnit {
+             TimeGrain startTimeGrain,
+             Integer allocatedDurationInMinutes) {
++
++        this(
++                id,
++                minDurationInMinutes,
++                maxDurationInMinutes,
++                priority,
++                prerequisiteIds,
++                pinned,
++                startTimeGrain,
++                allocatedDurationInMinutes,
++                null);
++    }
++
++    public StudyUnit(
++            String id,
++            int minDurationInMinutes,
++            int maxDurationInMinutes,
++            int priority,
++            List<String> prerequisiteIds,
++            boolean pinned,
++            TimeGrain startTimeGrain,
++            Integer allocatedDurationInMinutes,
++            CurriculumPosition curriculumPosition) {
+ 
+         this.id = id;
+         this.minDurationInMinutes = minDurationInMinutes;
+@@ -92,5 +107,6 @@ public class StudyUnit {
+                 this.placement = new StudyPlacement(
+                         startTimeGrain,
+                         duration);
+         }
++        this.curriculumPosition = curriculumPosition;
+     }
+@@ -211,4 +227,12 @@ public class StudyUnit {
+     public void setPinned(boolean pinned) {
+         this.pinned = pinned;
+     }
++
++    public CurriculumPosition getCurriculumPosition() {
++        return curriculumPosition;
++    }
++
++    public void setCurriculumPosition(CurriculumPosition curriculumPosition) {
++        this.curriculumPosition = curriculumPosition;
++    }
+ }
+diff --git a/src/main/java/com/acme/schooltimetabling/rest/ScheduleRequest.java b/src/main/java/com/acme/schooltimetabling/rest/ScheduleRequest.java
+--- a/src/main/java/com/acme/schooltimetabling/rest/ScheduleRequest.java
++++ b/src/main/java/com/acme/schooltimetabling/rest/ScheduleRequest.java
+@@ -26,8 +26,43 @@ public record ScheduleRequest(
+             int minDurationInMinutes,
+             @JsonSetter(nulls = Nulls.SET) Integer allocatedDurationInMinutes,
+             int priority,
+             List<String> prerequisiteIds,
+             @JsonSetter(nulls = Nulls.SET) OffsetDateTime startDateTime,
+-            boolean pinned) {
++            boolean pinned,
++            @JsonSetter(nulls = Nulls.SET) CurriculumPositionRequest curriculumPosition) {
++
++        /**
++         * Mantém compatibilidade com chamadas Java que usam o contrato anterior.
++         */
++        public StudyUnitRequest(
++                String id,
++                int minDurationInMinutes,
++                Integer allocatedDurationInMinutes,
++                int priority,
++                List<String> prerequisiteIds,
++                OffsetDateTime startDateTime,
++                boolean pinned) {
++
++            this(
++                    id,
++                    minDurationInMinutes,
++                    allocatedDurationInMinutes,
++                    priority,
++                    prerequisiteIds,
++                    startDateTime,
++                    pinned,
++                    null);
++        }
++    }
++
++    public record CurriculumPositionRequest(
++            String areaId,
++            String moduleId,
++            String themeId,
++            Integer themeOrder,
++            String thematicUnitId,
++            Integer thematicUnitOrder,
++            String topicId,
++            Integer topicOrder) {
+     }
+ }
+diff --git a/src/main/java/com/acme/schooltimetabling/rest/ScheduleConvertor.java b/src/main/java/com/acme/schooltimetabling/rest/ScheduleConvertor.java
+--- a/src/main/java/com/acme/schooltimetabling/rest/ScheduleConvertor.java
++++ b/src/main/java/com/acme/schooltimetabling/rest/ScheduleConvertor.java
+@@ -18,6 +18,7 @@ import ai.timefold.solver.service.definition.api.dto.dataset.ModelConfig;
+ import ai.timefold.solver.service.quarkus.deployment.defaults.EmptyModelConfigOverrides;
+ 
+ import com.acme.schooltimetabling.domain.AvailabilityWindow;
++import com.acme.schooltimetabling.domain.CurriculumPosition;
+ import com.acme.schooltimetabling.domain.StudyUnit;
+ import com.acme.schooltimetabling.domain.TimeGrain;
+ import com.acme.schooltimetabling.domain.Timetable;
+@@ -121,8 +122,9 @@ public class ScheduleConvertor implements
+                             ? List.of()
+                             : unit.prerequisiteIds(),
+                     unit.pinned(),
+                     startTimeGrain,
+-                    initialDuration);
++                    initialDuration,
++                    toCurriculumPosition(unit.curriculumPosition()));
+ 
+             studyUnits.add(studyUnit);
+         }
+@@ -154,5 +156,6 @@ public class ScheduleConvertor implements
+                             unit.getPriority(),
+                             unit.getPrerequisiteIds(),
+                             startDateTime,
+-                            unit.isPinned()));
++                            unit.isPinned(),
++                            toCurriculumPositionRequest(unit.getCurriculumPosition())));
+         }
+@@ -190,4 +193,5 @@ public class ScheduleConvertor implements
+                             original.prerequisiteIds(),
+                             optimized.startDateTime(),
+-                            original.pinned()));
++                            original.pinned(),
++                            original.curriculumPosition()));
+         }
+@@ -220,4 +224,5 @@ public class ScheduleConvertor implements
+             validatePinnedDuration(unit);
+ 
+             validatePinnedAvailability(input, unit);
++            validateCurriculumPosition(unit);
+         }
+@@ -254,6 +259,105 @@ public class ScheduleConvertor implements
+         }
+     }
++
++    private CurriculumPosition toCurriculumPosition(
++            ScheduleRequest.CurriculumPositionRequest position) {
++
++        if (position == null) {
++            return null;
++        }
++
++        return new CurriculumPosition(
++                position.areaId(),
++                position.moduleId(),
++                position.themeId(),
++                position.themeOrder(),
++                position.thematicUnitId(),
++                position.thematicUnitOrder(),
++                position.topicId(),
++                position.topicOrder());
++    }
++
++    private ScheduleRequest.CurriculumPositionRequest toCurriculumPositionRequest(
++            CurriculumPosition position) {
++
++        if (position == null) {
++            return null;
++        }
++
++        return new ScheduleRequest.CurriculumPositionRequest(
++                position.areaId(),
++                position.moduleId(),
++                position.themeId(),
++                position.themeOrder(),
++                position.thematicUnitId(),
++                position.thematicUnitOrder(),
++                position.topicId(),
++                position.topicOrder());
++    }
++
++    private void validateCurriculumPosition(
++            ScheduleRequest.StudyUnitRequest unit) {
++
++        ScheduleRequest.CurriculumPositionRequest position =
++                unit.curriculumPosition();
++
++        if (position == null) {
++            return;
++        }
++
++        validateOrder(
++                unit.id(),
++                "themeOrder",
++                position.themeOrder(),
++                position.areaId(),
++                position.moduleId(),
++                position.themeId());
++
++        validateOrder(
++                unit.id(),
++                "thematicUnitOrder",
++                position.thematicUnitOrder(),
++                position.areaId(),
++                position.moduleId(),
++                position.themeId(),
++                position.thematicUnitId());
++
++        validateOrder(
++                unit.id(),
++                "topicOrder",
++                position.topicOrder(),
++                position.areaId(),
++                position.moduleId(),
++                position.themeId(),
++                position.thematicUnitId(),
++                position.topicId());
++    }
++
++    private void validateOrder(
++            String unitId,
++            String fieldName,
++            Integer order,
++            String... requiredIds) {
++
++        if (order == null) {
++            return;
++        }
++
++        if (order <= 0) {
++            throw new IllegalArgumentException(
++                    fieldName + " deve ser maior que zero: " + unitId);
++        }
++
++        for (String requiredId : requiredIds) {
++            if (requiredId == null || requiredId.isBlank()) {
++                throw new IllegalArgumentException(
++                        "Para informar " + fieldName
++                                + ", os identificadores da hierarquia curricular"
++                                + " correspondente são obrigatórios: " + unitId);
++            }
++        }
++    }
+ 
+     /**
+      * Impede que duas unidades fixadas ocupem intervalos
+      * de tempo sobrepostos.
+diff --git a/src/main/java/com/acme/schooltimetabling/solver/TimetableConstraintProvider.java b/src/main/java/com/acme/schooltimetabling/solver/TimetableConstraintProvider.java
+--- a/src/main/java/com/acme/schooltimetabling/solver/TimetableConstraintProvider.java
++++ b/src/main/java/com/acme/schooltimetabling/solver/TimetableConstraintProvider.java
+@@ -10,3 +10,4 @@ import ai.timefold.solver.core.api.score.stream.Joiners;
+ 
+ import com.acme.schooltimetabling.domain.AvailabilityWindow;
++import com.acme.schooltimetabling.domain.CurriculumPosition;
+ import com.acme.schooltimetabling.domain.StudyUnit;
+@@ -25,5 +26,6 @@ public class TimetableConstraintProvider implements ConstraintProvider {
+                 respectStudentAvailability(constraintFactory),
+                 respectPrerequisites(constraintFactory),
+                 consistentAssignmentAndDuration(constraintFactory),
++                preferCurricularSequence(constraintFactory),
+ 
+                 maximizeScheduledPriority(constraintFactory),
+@@ -112,5 +114,95 @@ public class TimetableConstraintProvider implements ConstraintProvider {
+                 .asConstraint("Consistent assignment and duration");
+     }
++
++    /**
++     * Prefere que temas, unidades temáticas e tópicos sejam estudados
++     * na ordem curricular definida pelos seus respectivos irmãos.
++     *
++     * A regra é Medium, não Hard: uma inversão é permitida quando outros
++     * objetivos do planejamento tiverem maior importância.
++     */
++    Constraint preferCurricularSequence(ConstraintFactory constraintFactory) {
++        return constraintFactory
++                .forEachUniquePair(StudyUnit.class)
++                .filter((first, second) -> first.getPlacement() != null
++                        && second.getPlacement() != null
++                        && isOutOfCurricularOrder(first, second))
++                .penalize(HardMediumSoftScore.ONE_MEDIUM)
++                .asConstraint("Prefer curricular sequence");
++    }
++
++    private boolean isOutOfCurricularOrder(
++            StudyUnit first,
++            StudyUnit second) {
++
++        int comparison = compareCurricularPosition(
++                first.getCurriculumPosition(),
++                second.getCurriculumPosition());
++
++        if (comparison < 0) {
++            return start(first).isAfter(start(second));
++        }
++
++        if (comparison > 0) {
++            return start(second).isAfter(start(first));
++        }
++
++        return false;
++    }
++
++    /**
++     * Retorna um valor negativo quando first vem antes de second,
++     * positivo quando vem depois e zero quando não são irmãos ordenáveis.
++     */
++    private int compareCurricularPosition(
++            CurriculumPosition first,
++            CurriculumPosition second) {
++
++        if (first == null || second == null) {
++            return 0;
++        }
++
++        // Temas: somente dentro do mesmo módulo da mesma área.
++        if (sameId(first.areaId(), second.areaId())
++                && sameId(first.moduleId(), second.moduleId())
++                && first.themeOrder() != null
++                && second.themeOrder() != null
++                && !first.themeOrder().equals(second.themeOrder())) {
++
++            return Integer.compare(first.themeOrder(), second.themeOrder());
++        }
++
++        // Unidades temáticas: somente dentro do mesmo tema.
++        if (sameId(first.areaId(), second.areaId())
++                && sameId(first.moduleId(), second.moduleId())
++                && sameId(first.themeId(), second.themeId())
++                && first.thematicUnitOrder() != null
++                && second.thematicUnitOrder() != null
++                && !first.thematicUnitOrder().equals(second.thematicUnitOrder())) {
++
++            return Integer.compare(
++                    first.thematicUnitOrder(),
++                    second.thematicUnitOrder());
++        }
++
++        // Tópicos: somente dentro da mesma unidade temática.
++        if (sameId(first.areaId(), second.areaId())
++                && sameId(first.moduleId(), second.moduleId())
++                && sameId(first.themeId(), second.themeId())
++                && sameId(first.thematicUnitId(), second.thematicUnitId())
++                && first.topicOrder() != null
++                && second.topicOrder() != null
++                && !first.topicOrder().equals(second.topicOrder())) {
++
++            return Integer.compare(first.topicOrder(), second.topicOrder());
++        }
++
++        return 0;
++    }
++
++    private static boolean sameId(String first, String second) {
++        return first != null && !first.isBlank() && first.equals(second);
++    }
+ 
+     /**
+      * Maximiza a soma das prioridades das unidades alocadas.
+diff --git a/src/test/java/com/acme/schooltimetabling/solver/TimetableConstraintProviderTest.java b/src/test/java/com/acme/schooltimetabling/solver/TimetableConstraintProviderTest.java
+--- a/src/test/java/com/acme/schooltimetabling/solver/TimetableConstraintProviderTest.java
++++ b/src/test/java/com/acme/schooltimetabling/solver/TimetableConstraintProviderTest.java
+@@ -17,3 +17,4 @@ import org.junit.jupiter.api.Test;
+ 
+ import com.acme.schooltimetabling.domain.AvailabilityWindow;
++import com.acme.schooltimetabling.domain.CurriculumPosition;
+ import com.acme.schooltimetabling.domain.StudyPlacement;
+@@ -137,3 +138,174 @@ class TimetableConstraintProviderTest {
+                 .given(ONE_HOUR, unit)
+                 .penalizesBy(0);
+     }
++
++    @Test
++    void laterThemeBeforeEarlierThemeIsPenalized() {
++        StudyUnit firstTheme = curricularUnit(
++                "theme-1",
++                60,
++                new CurriculumPosition(
++                        "LC", "lingua-portuguesa", "theme-1", 1,
++                        null, null, null, null));
++
++        StudyUnit secondTheme = curricularUnit(
++                "theme-2",
++                0,
++                new CurriculumPosition(
++                        "LC", "lingua-portuguesa", "theme-2", 2,
++                        null, null, null, null));
++
++        verifier.verifyThat(TimetableConstraintProvider::preferCurricularSequence)
++                .given(firstTheme, secondTheme)
++                .penalizesBy(1);
++    }
++
++    @Test
++    void themesInCurricularOrderAreNotPenalized() {
++        StudyUnit firstTheme = curricularUnit(
++                "theme-1",
++                0,
++                new CurriculumPosition(
++                        "LC", "lingua-portuguesa", "theme-1", 1,
++                        null, null, null, null));
++
++        StudyUnit secondTheme = curricularUnit(
++                "theme-2",
++                60,
++                new CurriculumPosition(
++                        "LC", "lingua-portuguesa", "theme-2", 2,
++                        null, null, null, null));
++
++        verifier.verifyThat(TimetableConstraintProvider::preferCurricularSequence)
++                .given(firstTheme, secondTheme)
++                .penalizesBy(0);
++    }
++
++    @Test
++    void thematicUnitsAreOrderedOnlyWithinTheSameTheme() {
++        StudyUnit first = curricularUnit(
++                "unit-1",
++                60,
++                new CurriculumPosition(
++                        "LC", "lingua-portuguesa", "theme-1", 1,
++                        "unit-1", 1, null, null));
++
++        StudyUnit second = curricularUnit(
++                "unit-2",
++                0,
++                new CurriculumPosition(
++                        "LC", "lingua-portuguesa", "theme-1", 1,
++                        "unit-2", 2, null, null));
++
++        verifier.verifyThat(TimetableConstraintProvider::preferCurricularSequence)
++                .given(first, second)
++                .penalizesBy(1);
++    }
++
++    @Test
++    void topicsAreOrderedOnlyWithinTheSameThematicUnit() {
++        StudyUnit first = curricularUnit(
++                "topic-1",
++                60,
++                new CurriculumPosition(
++                        "LC", "lingua-portuguesa", "theme-1", 1,
++                        "unit-1", 1, "topic-1", 1));
++
++        StudyUnit second = curricularUnit(
++                "topic-2",
++                0,
++                new CurriculumPosition(
++                        "LC", "lingua-portuguesa", "theme-1", 1,
++                        "unit-1", 1, "topic-2", 2));
++
++        verifier.verifyThat(TimetableConstraintProvider::preferCurricularSequence)
++                .given(first, second)
++                .penalizesBy(1);
++    }
++
++    @Test
++    void topicsFromDifferentModulesCanBeScheduledInParallel() {
++        StudyUnit first = curricularUnit(
++                "topic-1",
++                60,
++                new CurriculumPosition(
++                        "LC", "lingua-portuguesa", "theme-1", 1,
++                        "unit-1", 1, "topic-1", 1));
++
++        StudyUnit second = curricularUnit(
++                "topic-2",
++                0,
++                new CurriculumPosition(
++                        "LC", "arte", "theme-1", 1,
++                        "unit-1", 1, "topic-2", 2));
++
++        verifier.verifyThat(TimetableConstraintProvider::preferCurricularSequence)
++                .given(first, second)
++                .penalizesBy(0);
++    }
++
++    @Test
++    void solverPrefersEarlierThemeWhenBothThemesCanBeScheduled() {
++        AvailabilityWindow twoHours =
++                new AvailabilityWindow(SEVEN_PM, SEVEN_PM.plusHours(2));
++
++        List<TimeGrain> grains = new ArrayList<>();
++        addGrains(grains, SEVEN_PM, 120);
++
++        StudyUnit secondTheme = curricularUnit(
++                "theme-2",
++                null,
++                new CurriculumPosition(
++                        "LC", "lingua-portuguesa", "theme-2", 2,
++                        null, null, null, null));
++
++        StudyUnit firstTheme = curricularUnit(
++                "theme-1",
++                null,
++                new CurriculumPosition(
++                        "LC", "lingua-portuguesa", "theme-1", 1,
++                        null, null, null, null));
++
++        Timetable problem = new Timetable(
++                grains,
++                List.of(twoHours),
++                List.of(secondTheme, firstTheme));
++
++        Timetable solution = SolverFactory.<Timetable> create(new SolverConfig()
++                .withSolutionClass(Timetable.class)
++                .withEntityClasses(StudyUnit.class)
++                .withConstraintProviderClass(TimetableConstraintProvider.class)
++                .withTerminationSpentLimit(Duration.ofSeconds(3)))
++                .buildSolver()
++                .solve(problem);
++
++        StudyUnit scheduledFirstTheme = findUnit(solution, "theme-1");
++        StudyUnit scheduledSecondTheme = findUnit(solution, "theme-2");
++
++        assertEquals(0, solution.getScore().hardScore());
++        assertNotNull(scheduledFirstTheme.getPlacement());
++        assertNotNull(scheduledSecondTheme.getPlacement());
++        assertTrue(scheduledFirstTheme.getStartTimeGrain().dateTime()
++                .isBefore(scheduledSecondTheme.getStartTimeGrain().dateTime()));
++    }
++
++    @Test
++    void anUnassignedCurricularUnitDoesNotCreateAnOrderPenalty() {
++        StudyUnit first = curricularUnit(
++                "theme-1",
++                null,
++                new CurriculumPosition(
++                        "LC", "lingua-portuguesa", "theme-1", 1,
++                        null, null, null, null));
++
++        StudyUnit second = curricularUnit(
++                "theme-2",
++                0,
++                new CurriculumPosition(
++                        "LC", "lingua-portuguesa", "theme-2", 2,
++                        null, null, null, null));
++
++        verifier.verifyThat(TimetableConstraintProvider::preferCurricularSequence)
++                .given(first, second)
++                .penalizesBy(0);
++    }
+@@ -397,11 +501,32 @@ class TimetableConstraintProviderTest {
+                 false,
+                 start);
+     }
++
++    private static StudyUnit curricularUnit(
++            String id,
++            Integer offset,
++            CurriculumPosition curriculumPosition) {
++
++        TimeGrain start = offset == null
++                ? null
++                : new TimeGrain(SEVEN_PM.plusMinutes(offset));
++
++        return new StudyUnit(
++                id,
++                30,
++                30,
++                1,
++                List.of(),
++                false,
++                start,
++                null,
++                curriculumPosition);
++    }
+ 
+     private static StudyUnit unitWithRange(
+         String id,
+         int minimum,
+         int maximum,
+         int priority,
+         Integer offset,
+         String... prerequisiteIds) {
+diff --git a/src/test/java/com/acme/schooltimetabling/rest/ScheduleConvertorTest.java b/src/test/java/com/acme/schooltimetabling/rest/ScheduleConvertorTest.java
+new file mode 100644
+--- /dev/null
++++ b/src/test/java/com/acme/schooltimetabling/rest/ScheduleConvertorTest.java
+@@ -0,0 +1,99 @@
++package com.acme.schooltimetabling.rest;
++
++import static org.junit.jupiter.api.Assertions.assertEquals;
++import static org.junit.jupiter.api.Assertions.assertThrows;
++
++import java.time.OffsetDateTime;
++import java.util.List;
++import java.util.Optional;
++
++import org.junit.jupiter.api.Test;
++
++import com.acme.schooltimetabling.domain.CurriculumPosition;
++import com.acme.schooltimetabling.domain.Timetable;
++
++class ScheduleConvertorTest {
++
++    private static final OffsetDateTime START =
++            OffsetDateTime.parse("2027-01-04T19:00:00-03:00");
++
++    @Test
++    void curriculumPositionSurvivesModelConversionAndOutputApplication() {
++        ScheduleRequest.CurriculumPositionRequest position = new ScheduleRequest.CurriculumPositionRequest(
++                "LC",
++                "lingua-portuguesa",
++                "usos-da-lingua",
++                1,
++                "usos-em-contexto",
++                1,
++                "variacao-linguistica",
++                1);
++
++        ScheduleRequest request = request(position);
++        ScheduleConvertor convertor = new ScheduleConvertor();
++
++        Timetable model = convertor.toSolverModel(
++                request,
++                null,
++                Optional.empty());
++
++        CurriculumPosition expected = new CurriculumPosition(
++                "LC",
++                "lingua-portuguesa",
++                "usos-da-lingua",
++                1,
++                "usos-em-contexto",
++                1,
++                "variacao-linguistica",
++                1);
++
++        assertEquals(expected, model.getStudyUnits().get(0).getCurriculumPosition());
++
++        ScheduleRequest output = convertor.toModelOutput(model);
++        assertEquals(position, output.units().get(0).curriculumPosition());
++
++        ScheduleRequest applied = convertor.applyOutputToInput(request, output);
++        assertEquals(position, applied.units().get(0).curriculumPosition());
++    }
++
++    @Test
++    void rejectsNonPositiveCurricularOrder() {
++        ScheduleRequest.CurriculumPositionRequest invalidPosition = new ScheduleRequest.CurriculumPositionRequest(
++                "LC",
++                "lingua-portuguesa",
++                "usos-da-lingua",
++                0,
++                null,
++                null,
++                null,
++                null);
++
++        ScheduleConvertor convertor = new ScheduleConvertor();
++
++        assertThrows(
++                IllegalArgumentException.class,
++                () -> convertor.toSolverModel(
++                        request(invalidPosition),
++                        null,
++                        Optional.empty()));
++    }
++
++    private static ScheduleRequest request(ScheduleRequest.CurriculumPositionRequest position) {
++        return new ScheduleRequest(
++                "1.0.0",
++                new ScheduleRequest.TimeConfigurationRequest(
++                        15,
++                        List.of(new ScheduleRequest.AvailabilityDayRequest(
++                                START,
++                                START.plusHours(2)))),
++                List.of(new ScheduleRequest.StudyUnitRequest(
++                        "topic-1",
++                        30,
++                        null,
++                        80,
++                        List.of(),
++                        null,
++                        false,
++                        position)));
++    }
++}
+diff --git a/README.md b/README.md
+--- a/README.md
++++ b/README.md
+@@ -88,1 +88,15 @@
+ Conflitos entre unidades fixadas são identificados antes da criação do dataset e retornam HTTP 400.
++
++### Sequência curricular preferencial
++
++Cada unidade pode receber um objeto opcional `curriculumPosition`, com a posição
++da unidade na hierarquia curricular. O Solver prefere respeitar:
++
++- a ordem dos temas dentro do mesmo módulo;
++- a ordem das unidades temáticas dentro do mesmo tema;
++- a ordem dos tópicos dentro da mesma unidade temática.
++
++Não há preferência de sequência entre áreas ou entre módulos. A posição
++curricular não cria dependências em `prerequisiteIds`; são regras independentes.
++Essa regra é uma penalidade `Medium`, não uma restrição `Hard`: a ordem pode ser
++desrespeitada quando outros objetivos do planejamento tiverem maior importância.
+@@ -94,1 +94,1 @@
+-| Medium | Recompensar prioridades e controlar duração adicional enquanto existirem unidades não alocadas |
++| Medium | Recompensar prioridades, preferir a ordem curricular e controlar duração adicional enquanto existirem unidades não alocadas |
+@@ -168,14 +179,30 @@
+       {
+         "id": "concept-001",
+         "minDurationInMinutes": 45,
+         "priority": 90,
+         "prerequisiteIds": [],
++        "curriculumPosition": {
++          "areaId": "LC",
++          "moduleId": "lingua-portuguesa",
++          "themeId": "usos-da-lingua",
++          "themeOrder": 1,
++          "thematicUnitId": "usos-em-contexto",
++          "thematicUnitOrder": 1,
++          "topicId": "variacao-linguistica",
++          "topicOrder": 1
++        },
+         "pinned": false
+       },
+       {
+         "id": "concept-002",
+         "minDurationInMinutes": 30,
+         "priority": 80,
+         "prerequisiteIds": ["concept-001"],
++        "curriculumPosition": {
++          "areaId": "LC",
++          "moduleId": "lingua-portuguesa",
++          "themeId": "dialogo-entre-textos",
++          "themeOrder": 2
++        },
+         "pinned": false
+       }
+@@ -199,4 +229,5 @@
+ | `priority` | Prioridade da unidade |
+ | `prerequisiteIds` | Unidades que precisam ser concluídas antes |
++| `curriculumPosition` | Posição curricular usada para preferir a ordem entre temas, unidades temáticas e tópicos |
+ | `startDateTime` | Horário inicial, obrigatório para unidades fixadas |
+ | `pinned` | Indica se a unidade deve permanecer fixada |
+@@ -304,3 +335,4 @@
+ - Duração mínima e adicional.
+ - Alocação de unidades.
+ - Restrições de horários.
++- Preferência de sequência curricular entre temas, unidades temáticas e tópicos.
+@@ -443,3 +475,2 @@
+ - Definir agregação e prioridade de pré-requisitos compartilhados.
+ - Criar testes automatizados de integração para os filtros e endpoints.
+-- Avaliar a adoção da granularidade funcional de 10 minutos.
