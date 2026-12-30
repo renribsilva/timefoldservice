@@ -93,11 +93,6 @@ public class Timetable implements SolverModel<HardMediumSoftScore> {
             studyUnit.setPossibleStartTimes(availableGrains);
             studyUnit.setPossibleAvailabilityWindows(availableWindows);
 
-            System.out.println(
-                    "StudyUnit: " + studyUnit.getId()
-                            + " | Horários: " + studyUnit.getPossibleStartTimes().size()
-                            + " | Janelas: " + studyUnit.getPossibleAvailabilityWindows().size()
-                            + " | Placements: " + studyUnit.getPlacementRange().size());
         }
     }
 

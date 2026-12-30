@@ -15,9 +15,12 @@ import com.acme.schooltimetabling.domain.StudyUnit;
 public class TimetableConstraintProvider implements ConstraintProvider {
 
     private static final int UTILITY_SCALE = 1_000;
-    private static final int PRIORITY_SCALE = 1_000;
 
     private static final int DURATION_INCREMENT_IN_MINUTES = 15;
+
+    private static final int BLOCKING_PRIORITY_SCALE = 2;
+
+    private static final int UNSCHEDULED_DURATION_PENALTY = 100;
 
     @Override
     public Constraint[] defineConstraints(ConstraintFactory constraintFactory) {
@@ -26,7 +29,11 @@ public class TimetableConstraintProvider implements ConstraintProvider {
                 respectStudentAvailability(constraintFactory),
                 respectPrerequisites(constraintFactory),
                 consistentAssignmentAndDuration(constraintFactory),
+
                 scheduleHighestPriority(constraintFactory),
+                prioritizeHigherPriorityUnits(constraintFactory),
+                reduceDurationWhileUnitsAreUnscheduled(constraintFactory),
+
                 rewardAdditionalDuration(constraintFactory),
                 preferEarlierStartWithinAvailability(constraintFactory)
         };
@@ -44,8 +51,8 @@ public class TimetableConstraintProvider implements ConstraintProvider {
     }
 
     /**
-     * Garante que cada unidade programada esteja inteiramente dentro
-     * de pelo menos uma janela de disponibilidade.
+     * Garante que cada unidade esteja inteiramente dentro
+     * de uma janela de disponibilidade.
      */
     Constraint respectStudentAvailability(ConstraintFactory constraintFactory) {
         return constraintFactory
@@ -61,8 +68,8 @@ public class TimetableConstraintProvider implements ConstraintProvider {
     }
 
     /**
-     * Uma unidade só pode ser programada se cada pré-requisito também
-     * for programado e terminar antes do início dela.
+     * Uma unidade só pode ser programada se cada pré-requisito
+     * também estiver programado e terminar antes dela.
      */
     Constraint respectPrerequisites(ConstraintFactory constraintFactory) {
         return constraintFactory
@@ -106,7 +113,8 @@ public class TimetableConstraintProvider implements ConstraintProvider {
     }
 
     /**
-     * Prioriza fortemente a alocação das unidades de maior prioridade.
+     * Penaliza unidades que permanecem sem alocação,
+     * considerando sua prioridade original.
      */
     Constraint scheduleHighestPriority(ConstraintFactory constraintFactory) {
         return constraintFactory
@@ -114,14 +122,75 @@ public class TimetableConstraintProvider implements ConstraintProvider {
                 .filter(unit -> unit.getPlacement() == null)
                 .penalize(
                         HardMediumSoftScore.ONE_MEDIUM,
-                        unit -> Math.multiplyExact(
-                                unit.getPriority(),
-                                PRIORITY_SCALE))
+                        StudyUnit::getPriority)
                 .asConstraint("Schedule highest priority units");
     }
 
     /**
-     * Recompensa cada minuto adicional alocado.
+     * Evita que uma unidade de prioridade inferior ocupe espaço
+     * enquanto uma unidade de prioridade superior está sem alocação.
+     *
+     * Essa regra ajuda o solver a abandonar soluções intermediárias
+     * que bloqueiam unidades mais importantes.
+     */
+    Constraint prioritizeHigherPriorityUnits(ConstraintFactory constraintFactory) {
+        return constraintFactory
+                .forEachIncludingUnassigned(StudyUnit.class)
+                .join(
+                        constraintFactory.forEachIncludingUnassigned(StudyUnit.class),
+                        Joiners.lessThan(StudyUnit::getId))
+                .filter((first, second) -> {
+                    boolean firstBlocksSecond =
+                            first.getPlacement() != null
+                                    && second.getPlacement() == null
+                                    && first.getPriority() < second.getPriority();
+
+                    boolean secondBlocksFirst =
+                            second.getPlacement() != null
+                                    && first.getPlacement() == null
+                                    && second.getPriority() < first.getPriority();
+
+                    return firstBlocksSecond || secondBlocksFirst;
+                })
+                .penalize(
+                        HardMediumSoftScore.ONE_MEDIUM,
+                        (first, second) -> Math.multiplyExact(
+                                first.getPlacement() == null
+                                        ? first.getPriority()
+                                        : second.getPriority(),
+                                BLOCKING_PRIORITY_SCALE))
+                .asConstraint("Prioritize higher priority units");
+    }
+
+    /**
+     * Enquanto houver unidades sem alocação, penaliza a duração
+     * adicional das unidades já programadas.
+     *
+     * Isso incentiva o solver a liberar espaço para as unidades
+     * pendentes. Quando todas estiverem alocadas, essa penalidade
+     * desaparece e a duração adicional volta a ser recompensada.
+     */
+    Constraint reduceDurationWhileUnitsAreUnscheduled(
+            ConstraintFactory constraintFactory) {
+
+        return constraintFactory
+                .forEach(StudyUnit.class)
+                .join(
+                        constraintFactory.forEachIncludingUnassigned(StudyUnit.class),
+                        Joiners.filtering((scheduled, unscheduled) -> unscheduled.getPlacement() == null))
+                .filter((scheduled,
+                        unscheduled) -> scheduled.getAllocatedDurationInMinutes() > scheduled.getMinDurationInMinutes())
+                .penalize(
+                        HardMediumSoftScore.ONE_MEDIUM,
+                        (scheduled, unscheduled) -> Math.multiplyExact(
+                                scheduled.getAllocatedDurationInMinutes()
+                                        - scheduled.getMinDurationInMinutes(),
+                                UNSCHEDULED_DURATION_PENALTY))
+                .asConstraint("Reduce duration while units are unscheduled");
+    }
+
+    /**
+     * Recompensa cada minuto adicional, ponderado pela prioridade.
      */
     Constraint rewardAdditionalDuration(ConstraintFactory constraintFactory) {
         return constraintFactory
@@ -135,7 +204,8 @@ public class TimetableConstraintProvider implements ConstraintProvider {
     }
 
     /**
-     * Prefere iniciar as unidades o mais cedo possível.
+     * Prefere iniciar as unidades o mais cedo possível
+     * dentro das janelas de disponibilidade.
      */
     Constraint preferEarlierStartWithinAvailability(
             ConstraintFactory constraintFactory) {
