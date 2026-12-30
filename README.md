@@ -74,7 +74,7 @@ WikiStudy
 - Unidades não podem se sobrepor.
 - Pré-requisitos devem estar alocados e terminar antes da unidade dependente.
 - A duração deve ser igual ou superior à duração mínima.
-- As durações avançam em incrementos de 15 minutos.
+- As durações avançam em incrementos de 15 minutos, até o dobro da duração mínima.
 - Unidades fixadas preservam horário e duração e devem respeitar disponibilidade e ausência de conflitos.
 
 ### Otimização
@@ -84,8 +84,8 @@ O Solver utiliza `HardMediumSoftScore`:
 | Nível | Objetivo |
 |---|---|
 | `Hard` | Cumprir as restrições obrigatórias |
-| `Medium` | Priorizar unidades, controlar duração adicional enquanto houver unidades não alocadas e favorecer a sequência curricular |
-| `Soft` | Recompensar duração adicional conforme a prioridade e favorecer horários de início mais cedo |
+| `Medium` | Priorizar unidades e, abaixo disso, favorecer a sequência curricular; reduzir a duração adicional enquanto houver unidade pendente que possa caber |
+| `Soft` | Recompensar duração adicional conforme a prioridade, com retorno decrescente, e favorecer o início mais cedo no calendário |
 
 As unidades são ordenadas por prioridade decrescente na inicialização do modelo, como apoio à heurística de alocação.
 
@@ -190,7 +190,7 @@ Exemplo mínimo de `modelInput`:
 | `pinned` | Indica se horário e duração devem ser preservados |
 | `curriculumPosition` | Posição curricular obrigatória |
 
-`curriculumPosition` contém os campos `areaId`, `areaOrder`, `moduleId`, `moduleOrder`, `themeId`, `themeOrder`, `thematicUnitId`, `thematicUnitOrder`, `topicId` e `topicOrder`. Todos os IDs são obrigatórios e não vazios; todas as ordens devem ser maiores que zero.
+`curriculumPosition` contém os campos `areaId`, `areaOrder`, `moduleId`, `moduleOrder`, `themeId`, `themeOrder`, `thematicUnitId`, `thematicUnitOrder`, `topicId` e `topicOrder`. `topicId` e `topicOrder` podem ser omitidos em unidades sem tópicos (pré-requisitos). Os demais IDs são obrigatórios e não vazios, e as demais ordens devem ser maiores que zero.
 
 ### Resposta e consulta
 

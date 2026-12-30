@@ -141,7 +141,7 @@ class TimetableConstraintProviderTest {
     }
 
     @Test
-    void additionalDurationReceivesLinearPriorityWeightedReward() {
+    void additionalDurationRewardDecreasesWithEachBlock() {
         StudyUnit unit = unitWithRange("a", 30, 60, 10, 0);
 
         unit.setPlacement(new StudyPlacement(
@@ -150,7 +150,7 @@ class TimetableConstraintProviderTest {
 
         verifier.verifyThat(TimetableConstraintProvider::rewardAdditionalDuration)
                 .given(unit)
-                .rewardsWith(300_000L);
+                .rewardsWith(150_000L);
     }
 
     @Test
@@ -163,7 +163,7 @@ class TimetableConstraintProviderTest {
 
         verifier.verifyThat(TimetableConstraintProvider::rewardAdditionalDuration)
                 .given(unit)
-                .rewardsWith(600_000L);
+                .rewardsWith(300_000L);
     }
 
     @Test
@@ -180,7 +180,7 @@ class TimetableConstraintProviderTest {
         StudyUnit unit = unit("a", 30, 50, 0);
 
         verifier.verifyThat(
-                TimetableConstraintProvider::preferEarlierStartWithinAvailability)
+                TimetableConstraintProvider::preferEarlierStart)
                 .given(ONE_HOUR, unit)
                 .penalizesBy(0);
     }
@@ -190,19 +190,19 @@ class TimetableConstraintProviderTest {
         StudyUnit unit = unit("a", 30, 50, 15);
 
         verifier.verifyThat(
-                TimetableConstraintProvider::preferEarlierStartWithinAvailability)
+                TimetableConstraintProvider::preferEarlierStart)
                 .given(ONE_HOUR, unit)
                 .penalizesBy(15);
     }
 
     @Test
-    void unitOutsideAvailabilityDoesNotReceiveEarlierStartPenalty() {
-        StudyUnit unit = unit("a", 30, 50, 45);
+    void laterDayCostsMoreThanLaterInTheSameDay() {
+        AvailabilityWindow nextDay = new AvailabilityWindow(
+                SEVEN_PM.plusDays(1), SEVEN_PM.plusDays(1).plusHours(1));
 
-        verifier.verifyThat(
-                TimetableConstraintProvider::preferEarlierStartWithinAvailability)
-                .given(ONE_HOUR, unit)
-                .penalizesBy(0);
+        verifier.verifyThat(TimetableConstraintProvider::preferEarlierStart)
+                .given(ONE_HOUR, nextDay, unit("a", 30, 50, 24 * 60))
+                .penalizesBy(24 * 60);
     }
 
     // ---------------------------------------------------------
@@ -710,6 +710,79 @@ class TimetableConstraintProviderTest {
         assertPrerequisiteBeforeDependent(concept002, concept004);
 
         assertNoOverlaps(List.of(concept001, concept002, concept004));
+    }
+
+    @Test
+    void curricularSequenceNeverDropsAUnit() {
+        CurriculumPosition first = curriculumPosition("m", "t", 1, "u", 1, "a", 1);
+        CurriculumPosition second = curriculumPosition("m", "t", 1, "u", 1, "b", 2);
+        CurriculumPosition third = curriculumPosition("m", "t", 1, "u", 1, "c", 3);
+
+        List<TimeGrain> grains = new ArrayList<>();
+        addGrains(grains, SEVEN_PM, 45);
+
+        Timetable problem = new Timetable(
+                grains,
+                List.of(new AvailabilityWindow(SEVEN_PM, SEVEN_PM.plusMinutes(45))),
+                List.of(
+                        pinned("b", 0, second),
+                        pinned("c", 15, third),
+                        unitWithCurriculum("a", 15, 1, null, first)));
+
+        Timetable solution = solve(problem);
+
+        assertNotNull(findUnit(solution, "a").getPlacement());
+    }
+
+    @Test
+    void unitThatNeverFitsDoesNotBlockAdditionalDuration() {
+        List<TimeGrain> grains = new ArrayList<>();
+        addGrains(grains, SEVEN_PM, 60);
+
+        Timetable problem = new Timetable(
+                grains,
+                List.of(ONE_HOUR),
+                List.of(
+                        unitWithRange("a", 15, 30, 50, null),
+                        unit("big", 120, 50, null)));
+
+        Timetable solution = solve(problem);
+
+        assertNull(findUnit(solution, "big").getPlacement());
+        assertEquals(30, findUnit(solution, "a").getAllocatedDurationInMinutes());
+    }
+
+    @Test
+    void solverStartsOnTheFirstDay() {
+        OffsetDateTime nextDay = SEVEN_PM.plusDays(1);
+        List<TimeGrain> grains = new ArrayList<>();
+        addGrains(grains, SEVEN_PM, 60);
+        addGrains(grains, nextDay, 60);
+
+        Timetable problem = new Timetable(
+                grains,
+                List.of(ONE_HOUR, new AvailabilityWindow(nextDay, nextDay.plusHours(1))),
+                List.of(unit("a", 30, 50, null)));
+
+        Timetable solution = solve(problem);
+
+        assertEquals(SEVEN_PM, findUnit(solution, "a").getStartTimeGrain().dateTime());
+    }
+
+    private static Timetable solve(Timetable problem) {
+        return SolverFactory.<Timetable> create(new SolverConfig()
+                .withSolutionClass(Timetable.class)
+                .withEntityClasses(StudyUnit.class)
+                .withConstraintProviderClass(TimetableConstraintProvider.class)
+                .withTerminationSpentLimit(Duration.ofSeconds(2)))
+                .buildSolver()
+                .solve(problem);
+    }
+
+    private static StudyUnit pinned(String id, int offset, CurriculumPosition position) {
+        return new StudyUnit(
+                id, 15, 15, 50, List.of(), true,
+                new TimeGrain(SEVEN_PM.plusMinutes(offset)), null, position);
     }
 
     // ---------------------------------------------------------

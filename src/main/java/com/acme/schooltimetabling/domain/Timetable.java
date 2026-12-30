@@ -2,8 +2,10 @@ package com.acme.schooltimetabling.domain;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 import ai.timefold.solver.core.api.domain.solution.ConstraintWeightOverrides;
 import ai.timefold.solver.core.api.domain.solution.PlanningEntityCollectionProperty;
@@ -121,6 +123,44 @@ public class Timetable implements SolverModel<HardMediumSoftScore> {
 
             studyUnit.setPossibleAvailabilityWindows(availableWindows);
         }
+
+        markSchedulableUnits(availableWindows);
+    }
+
+    /**
+     * Marca as unidades que podem caber: a duração mínima precisa caber
+     * em alguma janela, e o mesmo vale para todos os pré-requisitos.
+     */
+    private void markSchedulableUnits(List<AvailabilityWindow> windows) {
+
+        Set<String> blocked = new HashSet<>();
+
+        for (StudyUnit unit : studyUnits) {
+            boolean fits = windows.stream()
+                    .anyMatch(window -> window.contains(
+                            window.startDateTime(),
+                            window.startDateTime()
+                                    .plusMinutes(unit.getMinDurationInMinutes())));
+
+            if (!fits) {
+                blocked.add(unit.getId());
+            }
+        }
+
+        boolean changed = true;
+
+        while (changed) {
+            changed = false;
+
+            for (StudyUnit unit : studyUnits) {
+                if (unit.getPrerequisiteIds().stream().anyMatch(blocked::contains)
+                        && blocked.add(unit.getId())) {
+                    changed = true;
+                }
+            }
+        }
+
+        studyUnits.forEach(unit -> unit.setSchedulable(!blocked.contains(unit.getId())));
     }
 
     @Override

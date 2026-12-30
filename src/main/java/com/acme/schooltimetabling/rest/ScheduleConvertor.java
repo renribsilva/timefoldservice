@@ -1,6 +1,5 @@
 package com.acme.schooltimetabling.rest;
 
-import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
@@ -41,8 +40,6 @@ public class ScheduleConvertor implements
 
         List<AvailabilityWindow> availabilityWindows = new ArrayList<>();
 
-        int longestAvailabilityInMinutes = 0;
-
         int granularity = input.timeConfiguration().granularityInMinutes();
 
         /*
@@ -56,15 +53,6 @@ public class ScheduleConvertor implements
                     day.endDateTime());
 
             availabilityWindows.add(window);
-
-            int windowDuration = Math.toIntExact(
-                    Duration.between(
-                            day.startDateTime(),
-                            day.endDateTime()).toMinutes());
-
-            longestAvailabilityInMinutes = Math.max(
-                    longestAvailabilityInMinutes,
-                    windowDuration);
 
             OffsetDateTime current = day.startDateTime();
 
@@ -122,13 +110,12 @@ public class ScheduleConvertor implements
                 }
             }
 
-            int maxDurationInMinutes = Math.max(
-                    unit.minDurationInMinutes(),
-                    longestAvailabilityInMinutes);
+            // Teto do tempo adicional: o dobro do mínimo.
+            int maxDurationInMinutes = 2 * unit.minDurationInMinutes();
 
             /*
              * Uma unidade fixada precisa comportar sua duração
-             * original, mesmo quando ela supera a maior janela.
+             * original, mesmo quando ela supera o teto.
              */
             if (unit.pinned()
                     && unit.allocatedDurationInMinutes() != null) {
@@ -417,11 +404,14 @@ public class ScheduleConvertor implements
                 "unidade temática",
                 unit.id());
 
-        validateCurriculumLevel(
-                position.topicId(),
-                position.topicOrder(),
-                "tópico",
-                unit.id());
+        // Pré-requisitos (conceitos) são unidades temáticas sem tópicos.
+        if (position.topicId() != null) {
+            validateCurriculumLevel(
+                    position.topicId(),
+                    position.topicOrder(),
+                    "tópico",
+                    unit.id());
+        }
     }
 
     /**
