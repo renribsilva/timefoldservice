@@ -26,7 +26,8 @@ public record ScheduleRequest(
 
     public record StudyUnitRequest(
             String id,
-            int durationInMinutes,
+            int minDurationInMinutes,
+            @JsonSetter(nulls = Nulls.SET) Integer allocatedDurationInMinutes,
             int priority,
             List<String> prerequisiteIds,
             @JsonSetter(nulls = Nulls.SET) OffsetDateTime startDateTime,

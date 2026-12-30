@@ -12,12 +12,6 @@ import ai.timefold.solver.core.api.domain.valuerange.ValueRangeProvider;
 import ai.timefold.solver.core.api.score.HardMediumSoftScore;
 import ai.timefold.solver.service.definition.api.SolverModel;
 
-/**
- * Representa a solução do problema de planejamento de estudos do WikiStudy.
- *
- * Esta classe é exclusivamente o modelo interno do Timefold.
- * A comunicação REST é feita pelo ScheduleRequest.
- */
 @PlanningSolution
 public class Timetable implements SolverModel<HardMediumSoftScore> {
 
@@ -47,6 +41,8 @@ public class Timetable implements SolverModel<HardMediumSoftScore> {
         this.timeGrains = timeGrains;
         this.availabilityWindows = availabilityWindows;
         this.studyUnits = studyUnits;
+
+        synchronizePossibleStartTimes();
     }
 
     public List<TimeGrain> getTimeGrains() {
@@ -55,6 +51,7 @@ public class Timetable implements SolverModel<HardMediumSoftScore> {
 
     public void setTimeGrains(List<TimeGrain> timeGrains) {
         this.timeGrains = timeGrains;
+        synchronizePossibleStartTimes();
     }
 
     public List<AvailabilityWindow> getAvailabilityWindows() {
@@ -63,6 +60,7 @@ public class Timetable implements SolverModel<HardMediumSoftScore> {
 
     public void setAvailabilityWindows(List<AvailabilityWindow> availabilityWindows) {
         this.availabilityWindows = availabilityWindows;
+        synchronizePossibleStartTimes();
     }
 
     public List<StudyUnit> getStudyUnits() {
@@ -71,6 +69,36 @@ public class Timetable implements SolverModel<HardMediumSoftScore> {
 
     public void setStudyUnits(List<StudyUnit> studyUnits) {
         this.studyUnits = studyUnits;
+        synchronizePossibleStartTimes();
+    }
+
+    /**
+     * Propaga horários e janelas de disponibilidade para cada entidade.
+     */
+    private void synchronizePossibleStartTimes() {
+
+        if (studyUnits == null) {
+            return;
+        }
+
+        List<TimeGrain> availableGrains = timeGrains != null
+                ? timeGrains
+                : List.of();
+
+        List<AvailabilityWindow> availableWindows = availabilityWindows != null
+                ? availabilityWindows
+                : List.of();
+
+        for (StudyUnit studyUnit : studyUnits) {
+            studyUnit.setPossibleStartTimes(availableGrains);
+            studyUnit.setPossibleAvailabilityWindows(availableWindows);
+
+            System.out.println(
+                    "StudyUnit: " + studyUnit.getId()
+                            + " | Horários: " + studyUnit.getPossibleStartTimes().size()
+                            + " | Janelas: " + studyUnit.getPossibleAvailabilityWindows().size()
+                            + " | Placements: " + studyUnit.getPlacementRange().size());
+        }
     }
 
     @Override

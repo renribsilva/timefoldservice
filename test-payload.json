@@ -1,7 +1,6 @@
 {
   "config": {},
   "modelInput": {
-    "contentVersion": "1.0.0",
     "timeConfiguration": {
       "granularityInMinutes": 15,
       "days": [
@@ -22,31 +21,31 @@
     "units": [
       {
         "id": "concept-001",
-        "durationInMinutes": 45,
+        "minDurationInMinutes": 45,
+        "allocatedDurationInMinutes": 45,
         "priority": 90,
-        "prerequisiteIds": [],
-        "pinned": false
+        "prerequisiteIds": []
       },
       {
         "id": "concept-002",
-        "durationInMinutes": 30,
+        "minDurationInMinutes": 30,
+        "allocatedDurationInMinutes": 30,
         "priority": 80,
-        "prerequisiteIds": ["concept-001"],
-        "pinned": false
+        "prerequisiteIds": ["concept-001"]
       },
       {
         "id": "concept-003",
-        "durationInMinutes": 60,
+        "minDurationInMinutes": 60,
+        "allocatedDurationInMinutes": 60,
         "priority": 70,
-        "prerequisiteIds": [],
-        "pinned": false
+        "prerequisiteIds": []
       },
       {
         "id": "concept-004",
-        "durationInMinutes": 30,
+        "minDurationInMinutes": 30,
+        "allocatedDurationInMinutes": 30,
         "priority": 60,
-        "prerequisiteIds": ["concept-002"],
-        "pinned": false
+        "prerequisiteIds": ["concept-002"]
       }
     ]
   }
