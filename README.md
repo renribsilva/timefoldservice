@@ -1,19 +1,18 @@
 # WikiStudy Timefold Service
 
-Serviço de otimização de cronogramas de estudo do **WikiStudy**, desenvolvido com Java 21, Quarkus e Timefold Solver.
+Serviço de alocação e otimização de cronogramas de estudo do WikiStudy. Desenvolvido com Java 21, Quarkus e Timefold Solver.
 
-Recebe unidades de estudo, prioridades, pré-requisitos e janelas de disponibilidade. Retorna uma distribuição otimizada de horários e durações.
+Recebe unidades de estudo, prioridades, pré-requisitos e janelas de disponibilidade. Retorna horários e durações alocados.
 
 ## 1. Responsabilidades
 
 | WikiStudy | Timefold Service |
 |---|---|
-| Define conteúdos e prioridades | Seleciona unidades para alocação |
-| Define durações mínimas | Otimiza as durações |
-| Informa pré-requisitos | Respeita as precedências |
-| Informa disponibilidade | Distribui as sessões |
-| Controla progresso e aprendizagem | Não controla aprendizagem |
-| Prepara sessões de revisão | Revisões ainda não implementadas |
+| Define conteúdos, prioridades e durações mínimas | Seleciona unidades e otimiza as durações |
+| Informa pré-requisitos e disponibilidade | Respeita dependências e distribui as unidades |
+| Controla progresso e aprendizagem | Não controla progresso nem aprendizagem |
+
+Revisões e acompanhamento da aprendizagem ficam fora deste serviço.
 
 ## 2. Tecnologias
 
@@ -30,39 +29,28 @@ Recebe unidades de estudo, prioridades, pré-requisitos e janelas de disponibili
 
 ```text
 WikiStudy
-    |
-    v
+   |
+   v
 POST /v1/schedules
-    |
-    v
+   |
+   v
 ApiKeyFilter
-    |
-    v
+   |
+   v
 PinnedOverlapRequestFilter
-    |
-    v
+   |
+   v
 Timefold Service
-    |
-    v
-ScheduleConvertor
-    |
-    v
-Timetable
-    |
-    v
-Timefold Solver
-    |
-    v
-ScheduleConvertor
-    |
-    v
-Resposta REST
-    |
-    v
+   |
+   v
+ScheduleConvertor -> Timetable -> Timefold Solver
+   |
+   v
+ScheduleConvertor -> Resposta REST
+   |
+   v
 WikiStudy
 ```
-
-### Componentes
 
 | Componente | Responsabilidade |
 |---|---|
@@ -70,11 +58,11 @@ WikiStudy
 | `ScheduleConvertor` | Validação e conversão dos dados |
 | `Timetable` | Modelo de planejamento |
 | `StudyUnit` | Unidade de estudo e variável de planejamento |
-| `CurriculumPosition` | Representação da posição da unidade na hierarquia curricular |
+| `CurriculumPosition` | Posição na hierarquia curricular |
 | `StudyPlacement` | Horário e duração alocados |
-| `TimeGrain` | Possibilidade de início |
+| `TimeGrain` | Horários candidatos de início |
 | `AvailabilityWindow` | Janela de disponibilidade |
-| `TimetableConstraintProvider` | Restrições e objetivos de otimização |
+| `TimetableConstraintProvider` | Restrições e objetivos do Solver |
 | `ApiKeyFilter` | Autenticação por API Key |
 | `PinnedOverlapRequestFilter` | Rejeição antecipada de conflitos entre unidades fixadas |
 
@@ -82,14 +70,12 @@ WikiStudy
 
 ### Restrições obrigatórias
 
-- Cada unidade deve caber integralmente em uma janela de disponibilidade.
-- Não são permitidas sobreposições entre unidades.
-- Pré-requisitos precisam estar alocados e terminar antes das unidades dependentes.
-- A duração não pode ser inferior ao mínimo.
-- As durações respeitam incrementos de 15 minutos.
-- Unidades fixadas preservam seus horários e durações.
-- Unidades fixadas precisam respeitar a disponibilidade.
-- Unidades fixadas não podem apresentar conflitos de horário.
+- Cada unidade deve caber em uma janela de disponibilidade.
+- Unidades não podem se sobrepor.
+- Pré-requisitos devem estar alocados e terminar antes da unidade dependente.
+- A duração deve ser igual ou superior à duração mínima.
+- As durações avançam em incrementos de 15 minutos.
+- Unidades fixadas preservam horário e duração e devem respeitar disponibilidade e ausência de conflitos.
 
 ### Otimização
 
@@ -97,83 +83,47 @@ O Solver utiliza `HardMediumSoftScore`:
 
 | Nível | Objetivo |
 |---|---|
-| Hard | Respeitar as restrições obrigatórias |
-| Medium | Recompensar prioridades, controlar duração adicional enquanto existirem unidades não alocadas e favorecer a sequência curricular |
-| Soft | Recompensar duração adicional conforme prioridade e preferir horários de início mais cedo |
+| `Hard` | Cumprir as restrições obrigatórias |
+| `Medium` | Priorizar unidades, controlar duração adicional enquanto houver unidades não alocadas e favorecer a sequência curricular |
+| `Soft` | Recompensar duração adicional conforme a prioridade e favorecer horários de início mais cedo |
 
 As unidades são ordenadas por prioridade decrescente na inicialização do modelo, como apoio à heurística de alocação.
 
 ### Sequência curricular
 
-O WikiStudy organiza os conteúdos na seguinte hierarquia:
+A hierarquia curricular é:
 
 ```text
 Área
- └── Módulo
-      └── Tema
-           └── Unidade temática
-                └── Tópico
+└── Módulo
+    └── Tema
+        └── Unidade temática
+            └── Tópico
 ```
 
-Cada unidade de estudo informa sua posição curricular por meio de `curriculumPosition`.
+Cada unidade informa sua posição em `curriculumPosition`. O Solver favorece a ordem entre irmãos em três níveis:
 
-O Solver favorece a ordem curricular em três níveis:
+- Temas do mesmo módulo.
+- Unidades temáticas do mesmo tema.
+- Tópicos da mesma unidade temática.
 
-- Temas dentro do mesmo módulo.
-- Unidades temáticas dentro do mesmo tema.
-- Tópicos dentro da mesma unidade temática.
+A sequência é uma preferência no score `Medium`, não uma restrição obrigatória. A comparação considera os horários de início: a unidade posterior não deve começar antes da anterior. Não é necessário que a anterior termine antes do início da seguinte.
 
-Essa sequência é preferencial, não obrigatória. Uma inversão gera penalidade no score `Medium`, mas não impede a alocação.
+Áreas e módulos podem avançar em paralelo. Suas ordens são informativas e não criam precedência. Dependências obrigatórias devem ser declaradas em `prerequisiteIds`.
 
-A preferência considera a ordem dos horários de início. Uma inversão ocorre quando uma unidade curricular posterior começa antes de uma unidade anterior. A regra não exige que a unidade anterior termine antes da seguinte.
+### Horários e durações
 
-Áreas e módulos podem avançar em paralelo. A ordem registrada para esses níveis é informativa e não cria precedência entre eles.
-
-Dependências que exigem a conclusão de uma unidade antes do início de outra devem ser expressas por `prerequisiteIds`.
-
-### Granularidade
-
-O campo `granularityInMinutes` define o intervalo entre os horários candidatos. No exemplo de configuração, utiliza-se uma granularidade de 15 minutos.
-
-As durações também são incrementadas em 15 minutos, a partir da duração mínima de cada unidade. Esse incremento é independente da granularidade utilizada para gerar os horários candidatos.
+`granularityInMinutes` define o intervalo entre os horários candidatos de início. Esse valor é configurável. As durações, por sua vez, avançam sempre em incrementos de 15 minutos a partir da duração mínima.
 
 ### Unidades fixadas
 
-Uma unidade pode ser marcada como `pinned`.
+Uma unidade com `pinned: true` mantém o horário e a duração informados. `startDateTime` é necessário; `allocatedDurationInMinutes` é opcional e, quando omitido, assume o valor de `minDurationInMinutes`.
 
-```json
-{
-  "id": "concept-001",
-  "minDurationInMinutes": 45,
-  "allocatedDurationInMinutes": 45,
-  "priority": 90,
-  "prerequisiteIds": [],
-  "startDateTime": "2027-01-04T19:00:00-03:00",
-  "pinned": true,
-  "curriculumPosition": {
-    "areaId": "LC",
-    "areaOrder": 1,
-    "moduleId": "lingua-portuguesa",
-    "moduleOrder": 1,
-    "themeId": "usos-da-lingua",
-    "themeOrder": 1,
-    "thematicUnitId": "usos-em-contexto",
-    "thematicUnitOrder": 1,
-    "topicId": "variacao-linguistica",
-    "topicOrder": 1
-  }
-}
-```
-
-O horário e a duração são preservados.
-
-Conflitos entre unidades fixadas são identificados antes da criação do dataset e retornam HTTP `400`.
+Conflitos entre unidades fixadas são rejeitados antes da criação do dataset, com HTTP `400` e código `TIMEFOLD-20001`.
 
 ## 5. API
 
 ### Autenticação
-
-As requisições utilizam:
 
 ```http
 Authorization: Bearer <TIMEFOLD_API_KEY>
@@ -186,140 +136,65 @@ POST /v1/schedules
 Content-Type: application/json
 ```
 
-### Payload
+Exemplo mínimo de `modelInput`:
 
 ```json
 {
-  "config": {},
-  "modelInput": {
-    "contentVersion": "1.0.0",
-    "timeConfiguration": {
-      "granularityInMinutes": 15,
-      "days": [
-        {
-          "startDateTime": "2027-01-04T19:00:00-03:00",
-          "endDateTime": "2027-01-04T22:00:00-03:00"
-        }
-      ]
-    },
-    "units": [
+  "contentVersion": "1.0.0",
+  "timeConfiguration": {
+    "granularityInMinutes": 15,
+    "days": [
       {
-        "id": "concept-001",
-        "minDurationInMinutes": 45,
-        "priority": 90,
-        "prerequisiteIds": [],
-        "pinned": false,
-        "curriculumPosition": {
-          "areaId": "LC",
-          "areaOrder": 1,
-          "moduleId": "lingua-portuguesa",
-          "moduleOrder": 1,
-          "themeId": "usos-da-lingua",
-          "themeOrder": 1,
-          "thematicUnitId": "usos-em-contexto",
-          "thematicUnitOrder": 1,
-          "topicId": "variacao-linguistica",
-          "topicOrder": 1
-        }
-      },
-      {
-        "id": "concept-002",
-        "minDurationInMinutes": 30,
-        "priority": 80,
-        "prerequisiteIds": [],
-        "pinned": false,
-        "curriculumPosition": {
-          "areaId": "LC",
-          "areaOrder": 1,
-          "moduleId": "lingua-portuguesa",
-          "moduleOrder": 1,
-          "themeId": "usos-da-lingua",
-          "themeOrder": 1,
-          "thematicUnitId": "usos-em-contexto",
-          "thematicUnitOrder": 1,
-          "topicId": "generos-textuais",
-          "topicOrder": 2
-        }
+        "startDateTime": "2027-01-04T19:00:00-03:00",
+        "endDateTime": "2027-01-04T22:00:00-03:00"
       }
     ]
-  }
+  },
+  "units": [
+    {
+      "id": "concept-001",
+      "minDurationInMinutes": 45,
+      "priority": 90,
+      "prerequisiteIds": [],
+      "pinned": false,
+      "curriculumPosition": {
+        "areaId": "LC",
+        "areaOrder": 1,
+        "moduleId": "lingua-portuguesa",
+        "moduleOrder": 1,
+        "themeId": "usos-da-lingua",
+        "themeOrder": 1,
+        "thematicUnitId": "usos-em-contexto",
+        "thematicUnitOrder": 1,
+        "topicId": "variacao-linguistica",
+        "topicOrder": 1
+      }
+    }
+  ]
 }
 ```
 
-Nesse exemplo, as duas unidades pertencem à mesma unidade temática. `concept-001` possui `topicOrder` 1, enquanto `concept-002` possui `topicOrder` 2. Como não existe dependência explícita entre elas, o exemplo demonstra a preferência pela sequência curricular independentemente de `prerequisiteIds`.
-
-### Campos principais
+### Campos de entrada
 
 | Campo | Descrição |
 |---|---|
 | `contentVersion` | Versão dos dados de entrada |
 | `granularityInMinutes` | Intervalo entre horários candidatos |
 | `days` | Janelas de disponibilidade |
-| `id` | Identificador único da unidade de estudo |
-| `minDurationInMinutes` | Duração mínima da unidade, em minutos |
-| `allocatedDurationInMinutes` | Duração informada para unidades fixadas |
+| `id` | Identificador único da unidade |
+| `minDurationInMinutes` | Duração mínima, em minutos |
+| `allocatedDurationInMinutes` | Duração da unidade fixada; opcional |
 | `priority` | Prioridade da unidade |
-| `prerequisiteIds` | Identificadores dos conceitos que precisam ser concluídos antes da unidade |
-| `startDateTime` | Horário inicial, obrigatório para unidades fixadas |
-| `pinned` | Indica se a unidade deve permanecer fixada |
-| `curriculumPosition` | Posição curricular obrigatória da unidade |
+| `prerequisiteIds` | IDs das unidades que devem terminar antes desta |
+| `startDateTime` | Início da unidade fixada |
+| `pinned` | Indica se horário e duração devem ser preservados |
+| `curriculumPosition` | Posição curricular obrigatória |
 
-### Posição curricular
+`curriculumPosition` contém os campos `areaId`, `areaOrder`, `moduleId`, `moduleOrder`, `themeId`, `themeOrder`, `thematicUnitId`, `thematicUnitOrder`, `topicId` e `topicOrder`. Todos os IDs são obrigatórios e não vazios; todas as ordens devem ser maiores que zero.
 
-Toda unidade de estudo deve informar sua posição na estrutura curricular:
+### Resposta e consulta
 
-```text
-Área
- └── Módulo
-      └── Tema
-           └── Unidade temática
-                └── Tópico
-```
-
-O objeto `curriculumPosition` possui os seguintes campos:
-
-| Campo | Tipo | Descrição |
-|---|---|---|
-| `areaId` | String | Identificador da área |
-| `areaOrder` | Integer | Ordem informativa da área |
-| `moduleId` | String | Identificador do módulo |
-| `moduleOrder` | Integer | Ordem informativa do módulo dentro da área |
-| `themeId` | String | Identificador do tema |
-| `themeOrder` | Integer | Ordem do tema dentro do módulo |
-| `thematicUnitId` | String | Identificador da unidade temática |
-| `thematicUnitOrder` | Integer | Ordem da unidade temática dentro do tema |
-| `topicId` | String | Identificador do tópico |
-| `topicOrder` | Integer | Ordem do tópico dentro da unidade temática |
-
-Todos os identificadores são obrigatórios e todas as ordens devem ser maiores que zero.
-
-### Sequência curricular
-
-O Solver utiliza a posição curricular para favorecer a progressão dos estudos:
-
-- Temas seguem preferencialmente sua ordem dentro do mesmo módulo.
-- Unidades temáticas seguem preferencialmente sua ordem dentro do mesmo tema.
-- Tópicos seguem preferencialmente sua ordem dentro da mesma unidade temática.
-
-Essa sequência é preferencial, não obrigatória. Inversões geram penalidades no nível `Medium` do score, mas não impedem a alocação.
-
-A preferência considera os horários de início das unidades. Portanto, a unidade anterior não precisa terminar antes do início da seguinte para que a sequência seja considerada respeitada.
-
-Áreas e módulos podem avançar em paralelo. A ordem desses níveis é informativa e não estabelece precedência entre eles.
-
-A sequência curricular também não substitui `prerequisiteIds`. Os pré-requisitos representam dependências conceituais explícitas e continuam sendo restrições obrigatórias do planejamento.
-
-### Duração das unidades
-
-Para unidades livres, a duração é definida pelo Solver, respeitando a duração mínima e os incrementos de 15 minutos.
-
-O limite máximo é determinado internamente a partir das janelas de disponibilidade.
-
-Para unidades fixadas (`pinned: true`), o horário e a duração informados são preservados. Quando `allocatedDurationInMinutes` não é informado, utiliza-se a duração mínima.
-
-### Resposta
-
-Uma requisição aceita retorna HTTP `202 Accepted` e um identificador:
+Uma requisição aceita retorna HTTP `202 Accepted`:
 
 ```json
 {
@@ -328,15 +203,13 @@ Uma requisição aceita retorna HTTP `202 Accepted` e um identificador:
 }
 ```
 
-### Consultar planejamento
+Consulte o planejamento por meio de:
 
 ```http
 GET /v1/schedules/{id}
 ```
 
-A consulta retorna o estado da execução, o score e as unidades alocadas.
-
-### Estados
+A consulta retorna o estado, o score e as unidades alocadas.
 
 | Estado | Significado |
 |---|---|
@@ -344,19 +217,13 @@ A consulta retorna o estado da execução, o score e as unidades alocadas.
 | `DATASET_VALIDATED` | Etapa de validação registrada |
 | `SOLVING_ACTIVE` | Solver em execução |
 | `SOLVING_COMPLETED` | Otimização concluída |
-| `SOLVING_FAILED` | Falha durante o processamento |
+| `SOLVING_FAILED` | Falha no processamento |
 
-O campo `validationResult` pode retornar `VALIDATION_NOT_SUPPORTED`, pois a validação detalhada da plataforma não está implementada.
+`validationResult` pode retornar `VALIDATION_NOT_SUPPORTED`; a validação detalhada da plataforma não está implementada.
 
 ### Erros
 
-Conflitos entre unidades fixadas retornam:
-
-```http
-HTTP/1.1 400 Bad Request
-```
-
-Exemplo:
+Conflitos entre unidades fixadas retornam HTTP `400`:
 
 ```json
 {
@@ -374,150 +241,113 @@ Exemplo:
 - Git
 - API Key do Timefold
 
-### Configurar ambiente
-
-Criar `.env` na raiz:
+Crie um arquivo `.env` na raiz do projeto:
 
 ```env
 TIMEFOLD_API_KEY=sua_chave
 ```
 
-Não versionar esse arquivo.
+Não versione esse arquivo.
 
-### Iniciar aplicação
+Inicie a aplicação:
 
 ```bash
 set -a && source .env && set +a
-
 mvn quarkus:dev \
   -Dquarkus.http.port=8081 \
   -Dquarkus.test.continuous-testing=disabled
 ```
 
-Aplicação:
+Aplicação: `http://localhost:8081`.
 
-```text
-http://localhost:8081
-```
-
-### Comandos
+Comandos úteis:
 
 ```bash
-# Compilação
 mvn clean compile
-
-# Testes
 mvn clean test
-
-# Saúde
 curl http://localhost:8081/q/health
 ```
 
 ## 7. Testes
 
-### Automatizados
+### Testes automatizados
 
-Os testes de `TimetableConstraintProviderTest` verificam:
+`TimetableConstraintProviderTest` cobre restrições de horário, disponibilidade, pré-requisitos, prioridades, durações e sequência curricular.
 
-- Sobreposição.
-- Disponibilidade.
-- Pré-requisitos.
-- Prioridades.
-- Duração mínima e adicional.
-- Alocação de unidades.
-- Restrições de horários.
-- Preferência pela ordem dos temas dentro do mesmo módulo.
-- Preferência pela ordem das unidades temáticas dentro do mesmo tema.
-- Preferência pela ordem dos tópicos dentro da mesma unidade temática.
-- Ausência de penalidade de sequência entre módulos diferentes.
+`PinnedOverlapRequestFilterTest` cobre conflitos entre unidades fixadas, horários adjacentes, equivalência de fusos, duração padrão e ordem dos filtros.
 
-Executar:
+Execute todos os testes com:
 
 ```bash
 mvn clean test
 ```
 
-### Cenários de integração
+Última execução registrada: **33 testes aprovados, sem falhas ou erros**, com Java 21.
 
-Os arquivos JSON na raiz do projeto representam cinco cenários:
+### Testes de integração
 
-| Arquivo | Cenário | Resultado esperado |
+Os cinco payloads `test-payload-1.json` a `test-payload-5.json` cobrem:
+
+| Payload | Cenário | Resultado esperado |
 |---|---|---|
-| `test-payload-1.json` | Alocação completa em múltiplas janelas | Todas as unidades alocadas |
-| `test-payload-2.json` | Disponibilidade limitada | Priorização das unidades |
-| `test-payload-3.json` | Unidades fixadas | Preservação dos horários |
-| `test-payload-4.json` | Pré-requisitos impossíveis | Dependentes não alocadas |
-| `test-payload-5.json` | Conflito entre unidades fixadas | HTTP 400 |
+| `test-payload-1.json` | Alocação em várias janelas | Todas as unidades alocadas |
+| `test-payload-2.json` | Disponibilidade limitada | Alocação conforme prioridade e dependências |
+| `test-payload-3.json` | Unidades fixadas | Horários e durações preservados |
+| `test-payload-4.json` | Janelas menores que a duração mínima | Unidades inviáveis e dependentes não alocadas |
+| `test-payload-5.json` | Conflito entre unidades fixadas | HTTP `400` / `TIMEFOLD-20001` |
 
-Todas as unidades desses arquivos devem conter `curriculumPosition`, pois esse campo é obrigatório na entrada da API.
-
-Exemplo:
+Execute o script com a aplicação em funcionamento e as variáveis de ambiente carregadas:
 
 ```bash
-curl -i -X POST http://localhost:8081/v1/schedules \
-  -H "Authorization: Bearer $TIMEFOLD_API_KEY" \
-  -H "Content-Type: application/json" \
-  --data-binary @test-payload-1.json
+set -a && source .env && set +a
+python3 scripts/test-timefold-integration.py
 ```
 
-Os cinco cenários foram executados manualmente e apresentaram os resultados esperados.
+O script envia os cinco payloads, acompanha a conclusão dos quatro planejamentos aceitos e valida alocações, durações, disponibilidade, sobreposições, pré-requisitos, sequência curricular e unidades fixadas.
+
+Última execução registrada: **os cinco cenários passaram**.
 
 ## 8. Configuração
 
-Arquivo:
-
-```text
-src/main/resources/application.properties
-```
-
-Configuração atual:
+Arquivo: `src/main/resources/application.properties`.
 
 ```properties
 ai.timefold.storage.path=target
 ai.timefold.storage.ttl=P1D
 
-ai.timefold.model.default-config.termination.spent-limit=PT30M
-ai.timefold.model.default-config.termination.unimproved-spent-limit=PT5M
-ai.timefold.platform.termination.spent-limit=PT30S
+timefold.model.default-config.termination.spent-limit=PT30M
+timefold.model.default-config.termination.unimproved-spent-limit=PT5M
+timefold.model.termination.spent-limit=PT30S
 
 quarkus.log.min-level=INFO
 quarkus.log.level=INFO
 
 timefold.model.api-version=v1
-timefold.application.name=my-model
+timefold.model.name=my-model
 
-timefold.application.contact.email=example@acme.com
-timefold.application.contact.name=A.C.M.E.
-timefold.application.contact.url=https://acme.com
+timefold.model.contact.email=example@acme.com
+timefold.model.contact.name=A.C.M.E.
+timefold.model.contact.url=https://acme.com
 
 timefold.api-key=${TIMEFOLD_API_KEY}
 ```
 
-Os limites de execução devem ser ajustados conforme a complexidade dos planejamentos.
-
-Os dados de nome e contato ainda são valores de exemplo.
+Ajuste os limites de execução e os dados de contato conforme o ambiente.
 
 ## 9. Docker
 
-O serviço utiliza Docker Compose.
+Inicie o serviço com:
 
 ```bash
 docker compose up -d --build
 ```
 
-A configuração atual:
-
-- Executa o serviço na porta 8080.
-- Utiliza o arquivo `.env`.
-- Conecta-se à rede Docker externa `mediawiki_default`.
-
-Essa rede precisa existir antes da inicialização.
+A configuração utiliza a porta `8080`, o arquivo `.env` e a rede Docker externa `mediawiki_default`. Essa rede deve existir antes da inicialização.
 
 ## 10. Estrutura do projeto
 
 ```text
 timefoldservice/
-├── .env
 ├── .gitignore
 ├── pom.xml
 ├── Dockerfile
@@ -528,44 +358,38 @@ timefoldservice/
 ├── test-payload-3.json
 ├── test-payload-4.json
 ├── test-payload-5.json
+├── scripts/
+│   └── test-timefold-integration.py
 └── src/
     ├── main/
-    │   ├── java/
-    │   │   └── com/acme/schooltimetabling/
-    │   │       ├── config/
-    │   │       │   └── jackson/
-    │   │       ├── domain/
-    │   │       │   ├── AvailabilityWindow.java
-    │   │       │   ├── CurriculumPosition.java
-    │   │       │   ├── StudyPlacement.java
-    │   │       │   ├── StudyUnit.java
-    │   │       │   ├── TimeGrain.java
-    │   │       │   └── Timetable.java
-    │   │       ├── rest/
-    │   │       │   ├── PinnedOverlapRequestFilter.java
-    │   │       │   ├── ScheduleConvertor.java
-    │   │       │   ├── ScheduleRequest.java
-    │   │       │   └── TimetableResource.java
-    │   │       ├── security/
-    │   │       │   └── ApiKeyFilter.java
-    │   │       └── solver/
-    │   │           └── TimetableConstraintProvider.java
-    │   └── resources/
-    │       └── application.properties
-    └── test/
-        └── java/
-            └── com/acme/schooltimetabling/
-                └── solver/
-                    └── TimetableConstraintProviderTest.java
+    │   ├── java/com/acme/schooltimetabling/
+    │   │   ├── config/jackson/
+    │   │   ├── domain/
+    │   │   │   ├── AvailabilityWindow.java
+    │   │   │   ├── CurriculumPosition.java
+    │   │   │   ├── StudyPlacement.java
+    │   │   │   ├── StudyUnit.java
+    │   │   │   ├── TimeGrain.java
+    │   │   │   └── Timetable.java
+    │   │   ├── rest/
+    │   │   │   ├── PinnedOverlapRequestFilter.java
+    │   │   │   ├── ScheduleConvertor.java
+    │   │   │   ├── ScheduleRequest.java
+    │   │   │   └── TimetableResource.java
+    │   │   ├── security/ApiKeyFilter.java
+    │   │   └── solver/TimetableConstraintProvider.java
+    │   └── resources/application.properties
+    └── test/java/com/acme/schooltimetabling/
+        ├── rest/PinnedOverlapRequestFilterTest.java
+        └── solver/TimetableConstraintProviderTest.java
 ```
 
 ## 11. Próximas evoluções
 
-- Implementar sessões de revisão espaçada.
-- Limitar a uma revisão por dia.
+- Implementar revisões espaçadas.
+- Limitar revisões por dia.
 - Definir agregação e prioridade de pré-requisitos compartilhados.
-- Implementar equilíbrio da carga entre dias.
-- Criar testes automatizados de integração para os filtros e endpoints.
+- Balancear a carga entre os dias.
 
 ## 12. Princípio arquitetural
 

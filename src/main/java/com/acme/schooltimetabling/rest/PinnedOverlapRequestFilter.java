@@ -39,10 +39,12 @@ public class PinnedOverlapRequestFilter implements ContainerRequestFilter {
         }
 
         String path = requestContext.getUriInfo().getPath();
-
         String normalizedPath = path.replaceAll("/+$", "");
 
-        if (!normalizedPath.endsWith(SCHEDULES_RESOURCE)) {
+        String lastSegment = normalizedPath.substring(
+                normalizedPath.lastIndexOf('/') + 1);
+
+        if (!SCHEDULES_RESOURCE.equals(lastSegment)) {
             return;
         }
 
