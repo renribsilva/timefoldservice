@@ -7,6 +7,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 
@@ -18,6 +19,7 @@ import ai.timefold.solver.service.definition.api.dto.dataset.ModelConfig;
 import ai.timefold.solver.service.quarkus.deployment.defaults.EmptyModelConfigOverrides;
 
 import com.acme.schooltimetabling.allocation.ExtraTimeDistributor;
+import com.acme.schooltimetabling.allocation.ReviewPlanner;
 import com.acme.schooltimetabling.domain.AvailabilityWindow;
 import com.acme.schooltimetabling.domain.StudyUnit;
 import com.acme.schooltimetabling.domain.TimeGrain;
@@ -39,25 +41,21 @@ public class ScheduleConvertor implements
 
         Map<Instant, TimeGrain> timeGrainsByInstant = new LinkedHashMap<>();
 
-        List<AvailabilityWindow> availabilityWindows = new ArrayList<>();
+        ReviewPlanner.Plan plan = planReviews(input);
+
+        List<AvailabilityWindow> availabilityWindows = plan.remainingWindows();
 
         int granularity = input.timeConfiguration().granularityInMinutes();
 
         /*
          * Gera a grade de horários exclusivamente a partir
-         * das janelas de disponibilidade.
+         * das janelas que restam depois das revisões.
          */
-        for (ScheduleRequest.AvailabilityDayRequest day : input.timeConfiguration().days()) {
+        for (AvailabilityWindow window : availabilityWindows) {
 
-            AvailabilityWindow window = new AvailabilityWindow(
-                    day.startDateTime(),
-                    day.endDateTime());
+            OffsetDateTime current = window.startDateTime();
 
-            availabilityWindows.add(window);
-
-            OffsetDateTime current = day.startDateTime();
-
-            while (current.isBefore(day.endDateTime())) {
+            while (current.isBefore(window.endDateTime())) {
 
                 timeGrainsByInstant.putIfAbsent(
                         current.toInstant(),
@@ -150,10 +148,48 @@ public class ScheduleConvertor implements
             studyUnits.add(studyUnit);
         }
 
-        return new Timetable(
+        Timetable timetable = new Timetable(
                 new ArrayList<>(timeGrainsByInstant.values()),
                 availabilityWindows,
                 studyUnits);
+
+        timetable.setReviews(plan.reviews());
+
+        return timetable;
+    }
+
+    /** Reserva os blocos de revisão, se o estudante pediu revisões. */
+    private ReviewPlanner.Plan planReviews(ScheduleRequest input) {
+
+        List<AvailabilityWindow> windows = input.timeConfiguration().days()
+                .stream()
+                .map(day -> new AvailabilityWindow(day.startDateTime(), day.endDateTime()))
+                .toList();
+
+        if (input.review() == null) {
+            return new ReviewPlanner.Plan(List.of(), windows);
+        }
+
+        List<ReviewPlanner.Interval> pinned = input.units()
+                .stream()
+                .filter(ScheduleRequest.StudyUnitRequest::pinned)
+                .map(unit -> new ReviewPlanner.Interval(
+                        unit.startDateTime(),
+                        unit.startDateTime().plusMinutes(getPinnedDuration(unit))))
+                .toList();
+
+        List<OffsetDateTime> chosenStarts = input.timeConfiguration().days()
+                .stream()
+                .map(ScheduleRequest.AvailabilityDayRequest::reviewStartDateTime)
+                .filter(Objects::nonNull)
+                .toList();
+
+        return ReviewPlanner.plan(
+                windows,
+                pinned,
+                chosenStarts,
+                input.review().everyDays(),
+                input.review().minDurationInMinutes());
     }
 
     /**
@@ -211,7 +247,9 @@ public class ScheduleConvertor implements
         return new ScheduleRequest(
                 null,
                 null,
-                outputUnits);
+                outputUnits,
+                null,
+                solution.getReviews());
     }
 
     @Override
@@ -253,7 +291,9 @@ public class ScheduleConvertor implements
         return new ScheduleRequest(
                 input.contentVersion(),
                 input.timeConfiguration(),
-                updatedUnits);
+                updatedUnits,
+                input.review(),
+                output.reviews());
     }
 
     private void validateInput(ScheduleRequest input) {
@@ -300,6 +340,33 @@ public class ScheduleConvertor implements
             if (!day.startDateTime().isBefore(day.endDateTime())) {
                 throw new IllegalArgumentException(
                         "O início da disponibilidade deve ser anterior ao término.");
+            }
+        }
+
+        if (input.review() != null) {
+
+            if (input.review().everyDays() < 1) {
+                throw new IllegalArgumentException(
+                        "review.everyDays deve ser pelo menos 1.");
+            }
+
+            if (input.review().minDurationInMinutes() < 30) {
+                throw new IllegalArgumentException(
+                        "A revisão deve ter pelo menos 30 minutos.");
+            }
+
+            for (ScheduleRequest.AvailabilityDayRequest day : input.timeConfiguration().days()) {
+
+                OffsetDateTime start = day.reviewStartDateTime();
+
+                if (start != null
+                        && (start.isBefore(day.startDateTime())
+                                || start.plusMinutes(input.review().minDurationInMinutes())
+                                        .isAfter(day.endDateTime()))) {
+
+                    throw new IllegalArgumentException(
+                            "reviewStartDateTime não cabe na janela em que foi informado: " + start);
+                }
             }
         }
 

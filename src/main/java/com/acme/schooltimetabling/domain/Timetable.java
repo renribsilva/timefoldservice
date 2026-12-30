@@ -27,6 +27,9 @@ public class Timetable implements SolverModel<HardMediumSoftScore> {
     @PlanningEntityCollectionProperty
     private List<StudyUnit> studyUnits;
 
+    // Blocos já reservados; o solver não os altera.
+    private List<ReviewSession> reviews = new ArrayList<>();
+
     @PlanningScore
     private HardMediumSoftScore score;
 
@@ -121,6 +124,14 @@ public class Timetable implements SolverModel<HardMediumSoftScore> {
 
             studyUnit.setPossibleAvailabilityWindows(availableWindows);
         }
+    }
+
+    public List<ReviewSession> getReviews() {
+        return reviews;
+    }
+
+    public void setReviews(List<ReviewSession> reviews) {
+        this.reviews = reviews;
     }
 
     @Override

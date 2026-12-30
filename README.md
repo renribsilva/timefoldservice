@@ -12,7 +12,7 @@ Recebe unidades de estudo, prioridades, pré-requisitos e janelas de disponibili
 | Informa pré-requisitos e disponibilidade | Respeita dependências e distribui as unidades |
 | Controla progresso e aprendizagem | Não controla progresso nem aprendizagem |
 
-Revisões e acompanhamento da aprendizagem ficam fora deste serviço.
+O serviço apenas reserva o horário das revisões; o conteúdo delas e o acompanhamento da aprendizagem ficam fora.
 
 ## 2. Tecnologias
 
@@ -88,6 +88,19 @@ O Solver utiliza `HardMediumSoftScore`:
 | `Soft` | Favorecer o início mais cedo no calendário |
 
 As unidades são ordenadas por prioridade decrescente na inicialização do modelo, como apoio à heurística de alocação.
+
+### Revisão espaçada
+
+`review` é opcional:
+
+```json
+"review": { "everyDays": 1, "minDurationInMinutes": 30 }
+```
+
+- `everyDays`: 1 é todo dia; 2 é dia sim, dia não, contado no calendário a partir do primeiro dia enviado.
+- Cada revisão tem exatamente a duração informada (mínimo de 30) e é reservada antes do conteúdo novo.
+- Por padrão ocupa o primeiro horário livre do dia. Para fixar outro, informe `reviewStartDateTime` na janela. Ele vale apenas em dias de revisão.
+- A resposta traz `reviews`. Sem horário, `reason` é `SEM_DISPONIBILIDADE` ou `HORARIO_OCUPADO` (horário escolhido em conflito com unidade fixada).
 
 ### Sequência curricular
 
@@ -386,8 +399,6 @@ timefoldservice/
 
 ## 11. Próximas evoluções
 
-- Implementar revisões espaçadas.
-- Limitar revisões por dia.
 - Definir agregação e prioridade de pré-requisitos compartilhados.
 - Balancear a carga entre os dias.
 

@@ -25,9 +25,11 @@ class ScheduleConvertorTest {
                 "1.0.0",
                 new ScheduleRequest.TimeConfigurationRequest(
                         15,
-                        List.of(new ScheduleRequest.AvailabilityDayRequest(start, start.plusHours(3)))),
+                        List.of(new ScheduleRequest.AvailabilityDayRequest(start, start.plusHours(3), null))),
                 List.of(new ScheduleRequest.StudyUnitRequest(
-                        "c", 15, null, 50, List.of(), null, false, concept)));
+                        "c", 15, null, 50, List.of(), null, false, concept)),
+                null,
+                null);
 
         ScheduleConvertor convertor = new ScheduleConvertor();
         Timetable model = convertor.toSolverModel(request, null, Optional.empty());
