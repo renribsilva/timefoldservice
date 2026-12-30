@@ -126,16 +126,25 @@ public class StudyUnit {
 
                 var endDateTime = grain.dateTime().plusMinutes(duration);
 
-                boolean fitsAvailability = pinned
-                        || possibleAvailabilityWindows.stream()
-                                .anyMatch(window -> window.contains(
-                                        grain.dateTime(),
-                                        endDateTime));
+                boolean fitsAvailability = possibleAvailabilityWindows.stream()
+                        .anyMatch(window -> window.contains(
+                                grain.dateTime(),
+                                endDateTime));
 
                 if (fitsAvailability) {
                     placements.add(new StudyPlacement(grain, duration));
                 }
             }
+        }
+
+        /*
+         * Uma unidade fixada precisa manter seu placement original.
+         *
+         * Esse placement pode estar fora da grade global, mas precisa
+         * fazer parte do value range para ser uma solução válida.
+         */
+        if (pinned && placement != null && !placements.contains(placement)) {
+            placements.add(placement);
         }
 
         return placements;

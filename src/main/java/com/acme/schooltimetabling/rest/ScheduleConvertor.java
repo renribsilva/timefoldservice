@@ -43,7 +43,9 @@ public class ScheduleConvertor implements
 
         int longestAvailabilityInMinutes = 0;
 
-        // Converte as janelas de disponibilidade e gera os horários possíveis.
+        int granularity = input.timeConfiguration().granularityInMinutes();
+
+        // Gera os horários possíveis exclusivamente a partir da disponibilidade.
         for (ScheduleRequest.AvailabilityDayRequest day : input.timeConfiguration().days()) {
 
             AvailabilityWindow window = new AvailabilityWindow(
@@ -69,8 +71,7 @@ public class ScheduleConvertor implements
                         current.toInstant(),
                         new TimeGrain(current));
 
-                current = current.plusMinutes(
-                        input.timeConfiguration().granularityInMinutes());
+                current = current.plusMinutes(granularity);
             }
         }
 
@@ -78,41 +79,42 @@ public class ScheduleConvertor implements
 
         for (ScheduleRequest.StudyUnitRequest unit : input.units()) {
 
-            if (unit.pinned() && unit.startDateTime() == null) {
-                throw new IllegalArgumentException(
-                        "A unidade " + unit.id()
-                                + " está fixada, mas não possui startDateTime.");
-            }
-
+            /*
+             * O horário inicial não é adicionado à grade global.
+             *
+             * Para unidades não fixadas, ele será utilizado como
+             * placement inicial somente se coincidir com um horário
+             * já existente na grade.
+             */
             TimeGrain startTimeGrain = null;
 
             if (unit.startDateTime() != null) {
 
-                TimeGrain initialGrain = new TimeGrain(unit.startDateTime());
-
-                timeGrainsByInstant.putIfAbsent(
-                        unit.startDateTime().toInstant(),
-                        initialGrain);
-
                 startTimeGrain = timeGrainsByInstant.get(
                         unit.startDateTime().toInstant());
+            }
+
+            /*
+             * Unidades fixadas precisam preservar exatamente
+             * o horário informado, mesmo fora da grade global.
+             */
+            if (unit.pinned() && startTimeGrain == null) {
+
+                startTimeGrain = new TimeGrain(
+                        unit.startDateTime());
             }
 
             int maxDurationInMinutes = Math.max(
                     unit.minDurationInMinutes(),
                     longestAvailabilityInMinutes);
 
-            // Uma unidade fixada precisa preservar sua duração.
             if (unit.pinned() && unit.allocatedDurationInMinutes() != null) {
+
                 maxDurationInMinutes = Math.max(
                         maxDurationInMinutes,
                         unit.allocatedDurationInMinutes());
             }
 
-            /*
-             * A duração inicial é preservada para unidades fixadas.
-             * Para as demais, começa na duração mínima.
-             */
             Integer initialDuration = unit.pinned()
                     ? unit.allocatedDurationInMinutes()
                     : null;
@@ -132,11 +134,6 @@ public class ScheduleConvertor implements
             studyUnits.add(studyUnit);
         }
 
-        /*
-         * O Timetable sincroniza os horários possíveis com cada StudyUnit.
-         *
-         * Assim, cada entidade consegue gerar seu próprio placementRange.
-         */
         return new Timetable(
                 new ArrayList<>(timeGrainsByInstant.values()),
                 availabilityWindows,
@@ -240,6 +237,7 @@ public class ScheduleConvertor implements
                     "É necessário informar pelo menos uma unidade de estudo.");
         }
 
+        // Valida as janelas de disponibilidade.
         for (ScheduleRequest.AvailabilityDayRequest day : input.timeConfiguration().days()) {
 
             if (day.startDateTime() == null || day.endDateTime() == null) {
@@ -255,6 +253,7 @@ public class ScheduleConvertor implements
 
         Set<String> ids = new HashSet<>();
 
+        // Valida as unidades.
         for (ScheduleRequest.StudyUnitRequest unit : input.units()) {
 
             if (unit.id() == null || unit.id().isBlank()) {
@@ -269,45 +268,98 @@ public class ScheduleConvertor implements
 
             if (unit.priority() <= 0) {
                 throw new IllegalArgumentException(
-                        "A prioridade da unidade deve ser maior que zero: " + unit.id());
+                        "A prioridade da unidade deve ser maior que zero: "
+                                + unit.id());
             }
 
             if (unit.minDurationInMinutes() <= 0) {
                 throw new IllegalArgumentException(
-                        "A duração mínima deve ser maior que zero: " + unit.id());
+                        "A duração mínima deve ser maior que zero: "
+                                + unit.id());
             }
 
             if (unit.pinned() && unit.startDateTime() == null) {
                 throw new IllegalArgumentException(
-                        "Uma unidade fixada precisa possuir startDateTime: " + unit.id());
+                        "Uma unidade fixada precisa possuir startDateTime: "
+                                + unit.id());
             }
 
-            if (unit.pinned() && unit.allocatedDurationInMinutes() != null) {
+            validatePinnedDuration(unit);
 
-                int allocated = unit.allocatedDurationInMinutes();
-                int minimum = unit.minDurationInMinutes();
-
-                if (allocated < minimum) {
-                    throw new IllegalArgumentException(
-                            "A duração alocada de uma unidade fixada não pode ser inferior "
-                                    + "à duração mínima: " + unit.id());
-                }
-
-                if ((allocated - minimum) % DURATION_INCREMENT_IN_MINUTES != 0) {
-                    throw new IllegalArgumentException(
-                            "A duração alocada de uma unidade fixada deve respeitar "
-                                    + "incrementos de 15 minutos acima do mínimo: " + unit.id());
-                }
-            }
+            validatePinnedAvailability(input, unit);
         }
 
+        // Valida os pré-requisitos.
         for (ScheduleRequest.StudyUnitRequest unit : input.units()) {
 
             if (unit.prerequisiteIds() != null
                     && !ids.containsAll(unit.prerequisiteIds())) {
+
                 throw new IllegalArgumentException(
-                        "Há pré-requisito que não está na lista de unidades: " + unit.id());
+                        "Há pré-requisito que não está na lista de unidades: "
+                                + unit.id());
             }
+
+            if (unit.prerequisiteIds() != null
+                    && unit.prerequisiteIds().contains(unit.id())) {
+
+                throw new IllegalArgumentException(
+                        "Uma unidade não pode ser pré-requisito dela mesma: "
+                                + unit.id());
+            }
+        }
+    }
+
+    private void validatePinnedDuration(
+            ScheduleRequest.StudyUnitRequest unit) {
+
+        if (!unit.pinned()
+                || unit.allocatedDurationInMinutes() == null) {
+            return;
+        }
+
+        int allocated = unit.allocatedDurationInMinutes();
+        int minimum = unit.minDurationInMinutes();
+
+        if (allocated < minimum) {
+            throw new IllegalArgumentException(
+                    "A duração alocada de uma unidade fixada não pode ser inferior "
+                            + "à duração mínima: " + unit.id());
+        }
+
+        if ((allocated - minimum) % DURATION_INCREMENT_IN_MINUTES != 0) {
+            throw new IllegalArgumentException(
+                    "A duração alocada de uma unidade fixada deve respeitar "
+                            + "incrementos de 15 minutos acima do mínimo: "
+                            + unit.id());
+        }
+    }
+
+    private void validatePinnedAvailability(
+            ScheduleRequest input,
+            ScheduleRequest.StudyUnitRequest unit) {
+
+        if (!unit.pinned()) {
+            return;
+        }
+
+        int duration = unit.allocatedDurationInMinutes() != null
+                ? unit.allocatedDurationInMinutes()
+                : unit.minDurationInMinutes();
+
+        OffsetDateTime endDateTime = unit.startDateTime()
+                .plusMinutes(duration);
+
+        boolean fitsAvailability = input.timeConfiguration()
+                .days()
+                .stream()
+                .anyMatch(day -> !unit.startDateTime().isBefore(day.startDateTime())
+                        && !endDateTime.isAfter(day.endDateTime()));
+
+        if (!fitsAvailability) {
+            throw new IllegalArgumentException(
+                    "A unidade fixada não cabe em nenhuma janela "
+                            + "de disponibilidade: " + unit.id());
         }
     }
 }
