@@ -83,7 +83,7 @@ O `ScheduleConvertor` também preserva os dados originais ao incorporar os horá
 | Disponibilidade | Respeitar os intervalos informados |
 | Sobreposição | Impedir conflitos entre sessões |
 | Pré-requisitos | A sessão anterior deve terminar antes da dependente |
-| Prioridade | Favorecer unidades prioritárias |
+| Prioridade | Se nem tudo couber, deixar de fora a menor soma de prioridades |
 | Tempo mínimo | Nunca reduzir o valor informado pelo WikiStudy |
 | Tempo adicional | Permitir alocação superior ao mínimo |
 | Sessões | Uma por unidade programável |

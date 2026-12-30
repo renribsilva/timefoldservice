@@ -3,10 +3,12 @@ package com.acme.schooltimetabling.rest;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 import jakarta.enterprise.context.ApplicationScoped;
 
@@ -48,7 +50,7 @@ public class ScheduleConvertor implements
             // Gera os horários possíveis respeitando a granularidade.
             OffsetDateTime current = day.startDateTime();
 
-            while (!current.isAfter(day.endDateTime())) {
+            while (current.isBefore(day.endDateTime())) {
 
                 timeGrainsByInstant.putIfAbsent(
                         current.toInstant(),
@@ -211,11 +213,23 @@ public class ScheduleConvertor implements
             }
         }
 
+        Set<String> ids = new HashSet<>();
+
         for (ScheduleRequest.StudyUnitRequest unit : input.units()) {
 
             if (unit.id() == null || unit.id().isBlank()) {
                 throw new IllegalArgumentException(
                         "Toda unidade precisa possuir um id.");
+            }
+
+            if (!ids.add(unit.id())) {
+                throw new IllegalArgumentException(
+                        "Id de unidade repetido: " + unit.id());
+            }
+
+            if (unit.priority() <= 0) {
+                throw new IllegalArgumentException(
+                        "A prioridade da unidade deve ser maior que zero: " + unit.id());
             }
 
             if (unit.durationInMinutes() <= 0) {
@@ -226,6 +240,15 @@ public class ScheduleConvertor implements
             if (unit.pinned() && unit.startDateTime() == null) {
                 throw new IllegalArgumentException(
                         "Uma unidade fixada precisa possuir startDateTime: " + unit.id());
+            }
+        }
+
+        for (ScheduleRequest.StudyUnitRequest unit : input.units()) {
+
+            if (unit.prerequisiteIds() != null
+                    && !ids.containsAll(unit.prerequisiteIds())) {
+                throw new IllegalArgumentException(
+                        "Há pré-requisito que não está na lista de unidades: " + unit.id());
             }
         }
     }

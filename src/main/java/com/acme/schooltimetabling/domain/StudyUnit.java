@@ -21,7 +21,8 @@ public class StudyUnit {
 
     private boolean pinned;
 
-    @PlanningVariable
+    // Pode ficar sem horário quando a unidade não cabe na disponibilidade.
+    @PlanningVariable(allowsUnassigned = true)
     private TimeGrain startTimeGrain;
 
     public StudyUnit() {

@@ -18,7 +18,8 @@ public class TimetableConstraintProvider implements ConstraintProvider {
         return new Constraint[] {
                 noOverlappingStudyUnits(constraintFactory),
                 respectStudentAvailability(constraintFactory),
-                respectPrerequisites(constraintFactory)
+                respectPrerequisites(constraintFactory),
+                scheduleHighestPriority(constraintFactory)
         };
     }
 
@@ -28,9 +29,7 @@ public class TimetableConstraintProvider implements ConstraintProvider {
     Constraint noOverlappingStudyUnits(ConstraintFactory constraintFactory) {
         return constraintFactory
                 .forEachUniquePair(StudyUnit.class)
-                .filter((unit1, unit2) -> unit1.getStartTimeGrain() != null
-                        && unit2.getStartTimeGrain() != null
-                        && overlaps(unit1, unit2))
+                .filter(this::overlaps)
                 .penalize(HardMediumSoftScore.ONE_HARD)
                 .asConstraint("No overlapping study units");
     }
@@ -38,66 +37,59 @@ public class TimetableConstraintProvider implements ConstraintProvider {
     /**
      * Garante que cada unidade esteja inteiramente dentro
      * de pelo menos uma janela de disponibilidade.
+     * Unidades fixadas são preservadas como foram enviadas.
      */
     Constraint respectStudentAvailability(ConstraintFactory constraintFactory) {
         return constraintFactory
                 .forEach(StudyUnit.class)
-                .filter(unit -> unit.getStartTimeGrain() != null)
+                .filter(unit -> !unit.isPinned())
                 .ifNotExists(
                         AvailabilityWindow.class,
                         Joiners.filtering((unit, window) -> window.contains(
-                                unit.getStartTimeGrain().dateTime(),
-                                unit.getStartTimeGrain().dateTime()
-                                        .plusMinutes(unit.getDurationInMinutes()))))
+                                start(unit),
+                                end(unit))))
                 .penalize(HardMediumSoftScore.ONE_HARD)
                 .asConstraint("Respect student availability");
     }
 
     /**
-     * Garante que os pré-requisitos terminem antes
-     * do início da unidade que depende deles.
+     * Uma unidade só pode ser programada se cada pré-requisito também
+     * for programado e terminar antes do início dela.
      */
     Constraint respectPrerequisites(ConstraintFactory constraintFactory) {
         return constraintFactory
-                .forEachUniquePair(StudyUnit.class)
-                .filter((unit1, unit2) -> unit1.getStartTimeGrain() != null
-                        && unit2.getStartTimeGrain() != null
-                        && prerequisiteOrderViolated(unit1, unit2))
+                .forEach(StudyUnit.class)
+                .join(
+                        constraintFactory.forEachIncludingUnassigned(StudyUnit.class),
+                        Joiners.filtering((unit, other) -> unit.getPrerequisiteIds()
+                                .contains(other.getId())))
+                .filter((unit, prerequisite) -> prerequisite.getStartTimeGrain() == null
+                        || end(prerequisite).isAfter(start(unit)))
                 .penalize(HardMediumSoftScore.ONE_HARD)
                 .asConstraint("Respect study prerequisites");
     }
 
-    private boolean prerequisiteOrderViolated(
-            StudyUnit unit1,
-            StudyUnit unit2) {
-
-        OffsetDateTime start1 = unit1.getStartTimeGrain().dateTime();
-        OffsetDateTime end1 = start1.plusMinutes(unit1.getDurationInMinutes());
-
-        OffsetDateTime start2 = unit2.getStartTimeGrain().dateTime();
-        OffsetDateTime end2 = start2.plusMinutes(unit2.getDurationInMinutes());
-
-        boolean unit1IsPrerequisite = unit2.getPrerequisiteIds() != null
-                && unit2.getPrerequisiteIds().contains(unit1.getId());
-
-        boolean unit2IsPrerequisite = unit1.getPrerequisiteIds() != null
-                && unit1.getPrerequisiteIds().contains(unit2.getId());
-
-        return (unit1IsPrerequisite && end1.isAfter(start2))
-                || (unit2IsPrerequisite && end2.isAfter(start1));
+    /**
+     * Quando nem tudo cabe, deixa de fora a menor soma de prioridades.
+     */
+    Constraint scheduleHighestPriority(ConstraintFactory constraintFactory) {
+        return constraintFactory
+                .forEachIncludingUnassigned(StudyUnit.class)
+                .filter(unit -> unit.getStartTimeGrain() == null)
+                .penalize(HardMediumSoftScore.ONE_MEDIUM, StudyUnit::getPriority)
+                .asConstraint("Schedule highest priority units");
     }
 
-    /**
-     * Verifica se duas unidades possuem intervalos sobrepostos,
-     * considerando suas durações reais.
-     */
     private boolean overlaps(StudyUnit unit1, StudyUnit unit2) {
-        OffsetDateTime start1 = unit1.getStartTimeGrain().dateTime();
-        OffsetDateTime end1 = start1.plusMinutes(unit1.getDurationInMinutes());
+        return start(unit1).isBefore(end(unit2))
+                && start(unit2).isBefore(end(unit1));
+    }
 
-        OffsetDateTime start2 = unit2.getStartTimeGrain().dateTime();
-        OffsetDateTime end2 = start2.plusMinutes(unit2.getDurationInMinutes());
+    private static OffsetDateTime start(StudyUnit unit) {
+        return unit.getStartTimeGrain().dateTime();
+    }
 
-        return start1.isBefore(end2) && start2.isBefore(end1);
+    private static OffsetDateTime end(StudyUnit unit) {
+        return start(unit).plusMinutes(unit.getDurationInMinutes());
     }
 }
