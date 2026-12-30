@@ -1,0 +1,36 @@
+# Git
+.git/
+.gitignore
+
+# Secrets
+.env
+.env.*
+
+# Maven build artifacts
+service/target/
+
+# Gradle
+.gradle/
+build/
+
+# IDEs
+.idea/
+.vscode/
+*.iml
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+logs/
+
+# Temporary files
+*.tmp
+*.swp
+*.swo
+*~
+
+# Neovim
+.netrwhist

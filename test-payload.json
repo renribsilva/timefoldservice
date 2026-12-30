@@ -1,0 +1,35 @@
+{
+  "modelInput": {
+    "timeslots": [
+      {
+        "dayOfWeek": "MONDAY",
+        "startTime": "08:00:00",
+        "endTime": "09:00:00"
+      },
+      {
+        "dayOfWeek": "MONDAY",
+        "startTime": "09:00:00",
+        "endTime": "10:00:00"
+      }
+    ],
+    "rooms": [
+      {
+        "name": "Sala A"
+      }
+    ],
+    "lessons": [
+      {
+        "id": "lesson-1",
+        "subject": "Matemática",
+        "teacher": "Professor A",
+        "studentGroup": "Turma 1"
+      },
+      {
+        "id": "lesson-2",
+        "subject": "Português",
+        "teacher": "Professor B",
+        "studentGroup": "Turma 1"
+      }
+    ]
+  }
+}
