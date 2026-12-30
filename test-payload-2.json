@@ -1,6 +1,7 @@
 {
   "config": {},
   "modelInput": {
+    "contentVersion": "1.0.0",
     "timeConfiguration": {
       "granularityInMinutes": 15,
       "days": [
@@ -14,30 +15,82 @@
       {
         "id": "concept-001",
         "minDurationInMinutes": 45,
-        "allocatedDurationInMinutes": 45,
         "priority": 90,
-        "prerequisiteIds": []
+        "prerequisiteIds": [],
+        "pinned": false,
+        "curriculumPosition": {
+          "areaId": "LC",
+          "areaOrder": 1,
+          "moduleId": "lc-module-01",
+          "moduleOrder": 1,
+          "themeId": "lc-theme-01",
+          "themeOrder": 1,
+          "thematicUnitId": "lc-unit-01",
+          "thematicUnitOrder": 1,
+          "topicId": "topic-concept-001",
+          "topicOrder": 1
+        }
       },
       {
         "id": "concept-002",
         "minDurationInMinutes": 30,
-        "allocatedDurationInMinutes": 30,
         "priority": 80,
-        "prerequisiteIds": ["concept-001"]
+        "prerequisiteIds": [
+          "concept-001"
+        ],
+        "pinned": false,
+        "curriculumPosition": {
+          "areaId": "LC",
+          "areaOrder": 1,
+          "moduleId": "lc-module-02",
+          "moduleOrder": 2,
+          "themeId": "lc-theme-02",
+          "themeOrder": 1,
+          "thematicUnitId": "lc-unit-02",
+          "thematicUnitOrder": 1,
+          "topicId": "topic-concept-002",
+          "topicOrder": 1
+        }
       },
       {
         "id": "concept-003",
         "minDurationInMinutes": 60,
-        "allocatedDurationInMinutes": 60,
         "priority": 70,
-        "prerequisiteIds": []
+        "prerequisiteIds": [],
+        "pinned": false,
+        "curriculumPosition": {
+          "areaId": "LC",
+          "areaOrder": 1,
+          "moduleId": "lc-module-03",
+          "moduleOrder": 3,
+          "themeId": "lc-theme-03",
+          "themeOrder": 1,
+          "thematicUnitId": "lc-unit-03",
+          "thematicUnitOrder": 1,
+          "topicId": "topic-concept-003",
+          "topicOrder": 1
+        }
       },
       {
         "id": "concept-004",
         "minDurationInMinutes": 30,
-        "allocatedDurationInMinutes": 30,
         "priority": 60,
-        "prerequisiteIds": ["concept-002"]
+        "prerequisiteIds": [
+          "concept-002"
+        ],
+        "pinned": false,
+        "curriculumPosition": {
+          "areaId": "LC",
+          "areaOrder": 1,
+          "moduleId": "lc-module-04",
+          "moduleOrder": 4,
+          "themeId": "lc-theme-04",
+          "themeOrder": 1,
+          "thematicUnitId": "lc-unit-04",
+          "thematicUnitOrder": 1,
+          "topicId": "topic-concept-004",
+          "topicOrder": 1
+        }
       }
     ]
   }
