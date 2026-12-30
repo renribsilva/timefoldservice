@@ -1,18 +1,14 @@
 # WikiStudy Timefold Service
 
-Serviço de alocação e otimização de cronogramas de estudo do WikiStudy. Desenvolvido com Java 21, Quarkus e Timefold Solver.
-
-Recebe unidades de estudo, prioridades, pré-requisitos e janelas de disponibilidade. Retorna horários e durações alocados.
+Serviço de alocação de estudos do WikiStudy, desenvolvido com Java 21, Quarkus e Timefold Solver. Recebe unidades, prioridades, pré-requisitos e disponibilidade; retorna horários, durações e revisões reservadas.
 
 ## 1. Responsabilidades
 
 | WikiStudy | Timefold Service |
 |---|---|
-| Define conteúdos, prioridades e durações mínimas | Seleciona unidades e otimiza as durações |
-| Informa pré-requisitos e disponibilidade | Respeita dependências e distribui as unidades |
-| Controla progresso e aprendizagem | Não controla progresso nem aprendizagem |
-
-O serviço apenas reserva o horário das revisões; o conteúdo delas e o acompanhamento da aprendizagem ficam fora.
+| Define conteúdos, prioridades e durações mínimas | Aloca unidades e organiza horários |
+| Informa pré-requisitos e disponibilidade | Respeita dependências e disponibilidade |
+| Controla progresso e aprendizagem | Não controla progresso nem conteúdo das revisões |
 
 ## 2. Tecnologias
 
@@ -21,259 +17,170 @@ O serviço apenas reserva o horário das revisões; o conteúdo delas e o acompa
 | Java | 21 |
 | Quarkus | 3.40.1.2 |
 | Timefold Solver Service | 2.9.0 |
-| Maven | Build |
-| Jackson | JSON |
-| Docker | Containerização |
+| Maven, Jackson e Docker | Build, JSON e containerização |
 
 ## 3. Arquitetura
 
 ```text
-WikiStudy
-   |
-   v
-POST /v1/schedules
-   |
-   v
-ApiKeyFilter
-   |
-   v
-PinnedOverlapRequestFilter
-   |
-   v
-Timefold Service
-   |
-   v
-ScheduleConvertor -> Timetable -> Timefold Solver
-   |
-   v
-ScheduleConvertor -> Resposta REST
-   |
-   v
-WikiStudy
+WikiStudy -> POST /v1/schedules -> ApiKeyFilter -> PinnedOverlapRequestFilter
+          -> ScheduleConvertor -> Timetable -> Timefold Solver
+          -> ScheduleConvertor -> Resposta REST -> WikiStudy
 ```
 
 | Componente | Responsabilidade |
 |---|---|
 | `ScheduleRequest` | DTO de entrada e saída |
 | `ScheduleConvertor` | Validação e conversão dos dados |
-| `Timetable` | Modelo de planejamento |
-| `StudyUnit` | Unidade de estudo e variável de planejamento |
+| `Timetable` | Modelo de planejamento e revisões reservadas |
+| `StudyUnit` / `StudyPlacement` | Unidade e alocação de horário/duração |
 | `CurriculumPosition` | Posição na hierarquia curricular |
-| `StudyPlacement` | Horário e duração alocados |
-| `TimeGrain` | Horários candidatos de início |
-| `AvailabilityWindow` | Janela de disponibilidade |
+| `TimeGrain` / `AvailabilityWindow` | Horários candidatos e disponibilidade |
+| `ReviewSession` / `ReviewPlanner` | Revisões reservadas e seu planejamento |
+| `ExtraTimeDistributor` | Distribuição do tempo adicional |
 | `TimetableConstraintProvider` | Restrições e objetivos do Solver |
 | `ApiKeyFilter` | Autenticação por API Key |
 | `PinnedOverlapRequestFilter` | Rejeição antecipada de conflitos entre unidades fixadas |
 
 ## 4. Regras de planejamento
 
-### Restrições obrigatórias
+### Restrições e score
 
-- Cada unidade deve caber em uma janela de disponibilidade.
+- Cada unidade deve caber integralmente em uma janela de disponibilidade.
 - Unidades não podem se sobrepor.
 - Pré-requisitos devem estar alocados e terminar antes da unidade dependente.
-- A duração deve ser igual ou superior à duração mínima.
-- O Solver posiciona as unidades com a duração mínima. Depois, o tempo que sobra em cada janela é distribuído em blocos de 15 minutos, conforme a prioridade e com retorno decrescente, até o dobro do mínimo. O extra não muda o dia nem a ordem das unidades, e o score não o considera.
+- A duração deve respeitar o mínimo.
 - Unidades fixadas preservam horário e duração e devem respeitar disponibilidade e ausência de conflitos.
-
-### Otimização
 
 O Solver utiliza `HardMediumSoftScore`:
 
 | Nível | Objetivo |
 |---|---|
 | `Hard` | Cumprir as restrições obrigatórias |
-| `Medium` | Priorizar unidades e, abaixo disso, favorecer a sequência curricular |
-| `Soft` | Favorecer o início mais cedo no calendário |
+| `Medium` | Maximizar a soma das prioridades alocadas e favorecer a sequência curricular |
+| `Soft` | Favorecer horários de início mais cedo |
 
-As unidades são ordenadas por prioridade decrescente na inicialização do modelo, como apoio à heurística de alocação.
+As unidades são ordenadas por prioridade decrescente na inicialização do modelo.
+
+### Duração adicional
+
+O Solver aloca unidades livres com a duração mínima. Depois, `ExtraTimeDistributor` distribui o tempo restante em blocos de 15 minutos, conforme a prioridade e com retorno decrescente. Cada unidade pode chegar ao dobro do mínimo. Unidades fixadas funcionam como barreiras. O tempo adicional não altera o dia nem a ordem das unidades e não participa do score.
 
 ### Revisão espaçada
 
-`review` é opcional:
+A configuração `review` é opcional:
 
 ```json
 "review": { "everyDays": 1, "minDurationInMinutes": 30 }
 ```
 
-- `everyDays`: 1 é todo dia; 2 é dia sim, dia não, contado no calendário a partir do primeiro dia enviado.
-- Cada revisão tem exatamente a duração informada (mínimo de 30) e é reservada antes do conteúdo novo.
-- Por padrão ocupa o primeiro horário livre do dia. Para fixar outro, informe `reviewStartDateTime` na janela. Ele vale apenas em dias de revisão.
-- A resposta traz `reviews`. Sem horário, `reason` é `SEM_DISPONIBILIDADE` ou `HORARIO_OCUPADO` (horário escolhido em conflito com unidade fixada).
+`everyDays` define o intervalo em dias corridos, contado a partir do primeiro dia informado (`1`: diário; `2`: dias alternados). Cada revisão usa a duração configurada, com mínimo de 30 minutos, e é reservada antes do conteúdo novo. Por padrão, ocupa o primeiro horário livre do dia. `reviewStartDateTime` permite escolher outro horário dentro da janela. A resposta inclui `reviews`; quando não há horário, `reason` informa `SEM_DISPONIBILIDADE` ou `HORARIO_OCUPADO`.
 
 ### Sequência curricular
 
-A hierarquia curricular é:
+A hierarquia é `Área → Módulo → Tema → Unidade temática → Tópico`. Cada unidade informa sua posição em `curriculumPosition`. O Solver favorece a ordem entre irmãos: temas no mesmo módulo, unidades temáticas no mesmo tema e tópicos na mesma unidade temática.
 
-```text
-Área
-└── Módulo
-    └── Tema
-        └── Unidade temática
-            └── Tópico
-```
+A sequência é uma preferência no score `Medium`, não uma restrição obrigatória. Compara os horários de início; a unidade anterior não precisa terminar antes da seguinte. Áreas e módulos podem avançar em paralelo. Dependências obrigatórias devem ser declaradas em `prerequisiteIds`. Em unidades sem tópico, `topicId` e `topicOrder` podem ser omitidos.
 
-Cada unidade informa sua posição em `curriculumPosition`. O Solver favorece a ordem entre irmãos em três níveis:
+### Horários e unidades fixadas
 
-- Temas do mesmo módulo.
-- Unidades temáticas do mesmo tema.
-- Tópicos da mesma unidade temática.
+`granularityInMinutes` define o intervalo entre horários candidatos de início. É configurável. As durações avançam em incrementos fixos de 15 minutos.
 
-A sequência é uma preferência no score `Medium`, não uma restrição obrigatória. A comparação considera os horários de início: a unidade posterior não deve começar antes da anterior. Não é necessário que a anterior termine antes do início da seguinte.
-
-Áreas e módulos podem avançar em paralelo. Suas ordens são informativas e não criam precedência. Dependências obrigatórias devem ser declaradas em `prerequisiteIds`.
-
-### Horários e durações
-
-`granularityInMinutes` define o intervalo entre os horários candidatos de início. Esse valor é configurável. As durações, por sua vez, avançam sempre em incrementos de 15 minutos a partir da duração mínima.
-
-### Unidades fixadas
-
-Uma unidade com `pinned: true` mantém o horário e a duração informados. `startDateTime` é necessário; `allocatedDurationInMinutes` é opcional e, quando omitido, assume o valor de `minDurationInMinutes`.
-
-Conflitos entre unidades fixadas são rejeitados antes da criação do dataset, com HTTP `400` e código `TIMEFOLD-20001`.
+Para `pinned: true`, `startDateTime` é obrigatório e o horário é preservado. `allocatedDurationInMinutes` é opcional; quando omitido, utiliza `minDurationInMinutes`. Conflitos entre unidades fixadas são rejeitados antes da criação do dataset, com HTTP `400` e código `TIMEFOLD-20001`.
 
 ## 5. API
 
-### Autenticação
+Autenticação: `Authorization: Bearer <TIMEFOLD_API_KEY>`.
 
-```http
-Authorization: Bearer <TIMEFOLD_API_KEY>
-```
-
-### Criar planejamento
-
-```http
-POST /v1/schedules
-Content-Type: application/json
-```
-
-Exemplo mínimo de `modelInput`:
+Criação: `POST /v1/schedules` (`Content-Type: application/json`). Exemplo de requisição:
 
 ```json
 {
-  "contentVersion": "1.0.0",
-  "timeConfiguration": {
-    "granularityInMinutes": 15,
-    "days": [
-      {
+  "config": {},
+  "modelInput": {
+    "contentVersion": "1.0.0",
+    "timeConfiguration": {
+      "granularityInMinutes": 15,
+      "days": [{
         "startDateTime": "2027-01-04T19:00:00-03:00",
         "endDateTime": "2027-01-04T22:00:00-03:00"
-      }
-    ]
-  },
-  "units": [
-    {
+      }]
+    },
+    "units": [{
       "id": "concept-001",
       "minDurationInMinutes": 45,
       "priority": 90,
       "prerequisiteIds": [],
       "pinned": false,
       "curriculumPosition": {
-        "areaId": "LC",
-        "areaOrder": 1,
-        "moduleId": "lingua-portuguesa",
-        "moduleOrder": 1,
-        "themeId": "usos-da-lingua",
-        "themeOrder": 1,
-        "thematicUnitId": "usos-em-contexto",
-        "thematicUnitOrder": 1,
-        "topicId": "variacao-linguistica",
-        "topicOrder": 1
+        "areaId": "LC", "areaOrder": 1,
+        "moduleId": "lingua-portuguesa", "moduleOrder": 1,
+        "themeId": "usos-da-lingua", "themeOrder": 1,
+        "thematicUnitId": "usos-em-contexto", "thematicUnitOrder": 1,
+        "topicId": "variacao-linguistica", "topicOrder": 1
       }
-    }
-  ]
+    }],
+    "review": { "everyDays": 1, "minDurationInMinutes": 30 }
+  }
 }
 ```
 
-### Campos de entrada
+`review` e `reviewStartDateTime` são opcionais. `reviewStartDateTime` pertence a cada item de `timeConfiguration.days`.
 
 | Campo | Descrição |
 |---|---|
-| `contentVersion` | Versão dos dados de entrada |
+| `contentVersion` | Versão dos dados |
 | `granularityInMinutes` | Intervalo entre horários candidatos |
 | `days` | Janelas de disponibilidade |
-| `id` | Identificador único da unidade |
-| `minDurationInMinutes` | Duração mínima, em minutos |
-| `allocatedDurationInMinutes` | Duração da unidade fixada; opcional |
-| `priority` | Prioridade da unidade |
+| `review.everyDays` | Intervalo entre revisões |
+| `review.minDurationInMinutes` | Duração da revisão; mínimo de 30 minutos |
+| `reviewStartDateTime` | Horário escolhido para a revisão no dia |
+| `id`, `priority` | Identificador e prioridade da unidade |
+| `minDurationInMinutes` | Duração mínima |
+| `allocatedDurationInMinutes` | Duração informada para unidade fixada; opcional |
 | `prerequisiteIds` | IDs das unidades que devem terminar antes desta |
-| `startDateTime` | Início da unidade fixada |
-| `pinned` | Indica se horário e duração devem ser preservados |
-| `curriculumPosition` | Posição curricular obrigatória |
+| `startDateTime`, `pinned` | Horário e indicador de unidade fixada |
+| `curriculumPosition` | Posição curricular da unidade |
 
-`curriculumPosition` contém os campos `areaId`, `areaOrder`, `moduleId`, `moduleOrder`, `themeId`, `themeOrder`, `thematicUnitId`, `thematicUnitOrder`, `topicId` e `topicOrder`. `topicId` e `topicOrder` podem ser omitidos em unidades sem tópicos (pré-requisitos). Os demais IDs são obrigatórios e não vazios, e as demais ordens devem ser maiores que zero.
+`curriculumPosition` contém `areaId`, `areaOrder`, `moduleId`, `moduleOrder`, `themeId`, `themeOrder`, `thematicUnitId` e `thematicUnitOrder`. `topicId` e `topicOrder` podem ser omitidos em unidades sem tópico. IDs informados não podem ser vazios e ordens devem ser maiores que zero.
 
-### Resposta e consulta
-
-Uma requisição aceita retorna HTTP `202 Accepted`:
+Uma requisição aceita retorna HTTP `202 Accepted` e um identificador:
 
 ```json
-{
-  "id": "5f7fe389-ea11-48b3-9eee-61887aed99b0",
-  "solverStatus": "DATASET_CREATED"
-}
+{ "id": "5f7fe389-ea11-48b3-9eee-61887aed99b0", "solverStatus": "DATASET_CREATED" }
 ```
 
-Consulte o planejamento por meio de:
-
-```http
-GET /v1/schedules/{id}
-```
-
-A consulta retorna o estado, o score e as unidades alocadas.
+Consulte com `GET /v1/schedules/{id}`. A resposta inclui estado, score, unidades alocadas e revisões.
 
 | Estado | Significado |
 |---|---|
 | `DATASET_CREATED` | Dataset criado |
-| `DATASET_VALIDATED` | Etapa de validação registrada |
+| `DATASET_VALIDATED` | Validação registrada |
 | `SOLVING_ACTIVE` | Solver em execução |
 | `SOLVING_COMPLETED` | Otimização concluída |
 | `SOLVING_FAILED` | Falha no processamento |
 
 `validationResult` pode retornar `VALIDATION_NOT_SUPPORTED`; a validação detalhada da plataforma não está implementada.
 
-### Erros
-
-Conflitos entre unidades fixadas retornam HTTP `400`:
-
-```json
-{
-  "code": "TIMEFOLD-20001",
-  "message": "As unidades fixadas possuem horários sobrepostos: concept-001 e concept-002."
-}
-```
+Conflitos entre unidades fixadas retornam HTTP `400` com código `TIMEFOLD-20001`.
 
 ## 6. Execução local
 
-### Requisitos
+Requisitos: Java 21, Maven, Git, Python 3 (integração) e API Key do Timefold.
 
-- Java 21
-- Maven
-- Git
-- API Key do Timefold
-
-Crie um arquivo `.env` na raiz do projeto:
+Crie `.env` na raiz:
 
 ```env
 TIMEFOLD_API_KEY=sua_chave
 ```
 
-Não versione esse arquivo.
-
-Inicie a aplicação:
+Não versione esse arquivo. Inicie a aplicação:
 
 ```bash
 set -a && source .env && set +a
-mvn quarkus:dev \
-  -Dquarkus.http.port=8081 \
-  -Dquarkus.test.continuous-testing=disabled
+mvn quarkus:dev -Dquarkus.http.port=8081 -Dquarkus.test.continuous-testing=disabled
 ```
 
 Aplicação: `http://localhost:8081`.
-
-Comandos úteis:
 
 ```bash
 mvn clean compile
@@ -283,45 +190,39 @@ curl http://localhost:8081/q/health
 
 ## 7. Testes
 
-### Testes automatizados
+### Automatizados
 
-`TimetableConstraintProviderTest` cobre restrições de horário, disponibilidade, pré-requisitos, prioridades, durações e sequência curricular.
+- `TimetableConstraintProviderTest`: horários, disponibilidade, pré-requisitos, prioridades e sequência curricular.
+- `PinnedOverlapRequestFilterTest`: conflitos entre unidades fixadas e filtros.
+- `ExtraTimeDistributorTest`: distribuição de tempo adicional.
+- `ReviewPlannerTest`: planejamento de revisões.
+- `ScheduleConvertorTest`: conversão do modelo e duração na saída.
 
-`PinnedOverlapRequestFilterTest` cobre conflitos entre unidades fixadas, horários adjacentes, equivalência de fusos, duração padrão e ordem dos filtros.
+Execute com `mvn clean test`.
 
-Execute todos os testes com:
+### Integração
 
-```bash
-mvn clean test
-```
-
-Última execução registrada: **33 testes aprovados, sem falhas ou erros**, com Java 21.
-
-### Testes de integração
-
-Os cinco payloads `test-payload-1.json` a `test-payload-5.json` cobrem:
+Os oito payloads cobrem:
 
 | Payload | Cenário | Resultado esperado |
 |---|---|---|
 | `test-payload-1.json` | Alocação em várias janelas | Todas as unidades alocadas |
-| `test-payload-2.json` | Disponibilidade limitada | Alocação conforme prioridade e dependências |
+| `test-payload-2.json` | Disponibilidade limitada | Alocação conforme prioridades e dependências |
 | `test-payload-3.json` | Unidades fixadas | Horários e durações preservados |
 | `test-payload-4.json` | Janelas menores que a duração mínima | Unidades inviáveis e dependentes não alocadas |
 | `test-payload-5.json` | Conflito entre unidades fixadas | HTTP `400` / `TIMEFOLD-20001` |
-| `test-payload-6.json` | Revisão diária | Três revisões no começo de cada dia |
-| `test-payload-7.json` | Revisão em dias alternados | Horário escolhido respeitado e dia curto sem revisão |
+| `test-payload-6.json` | Revisão diária | Revisão em cada dia elegível |
+| `test-payload-7.json` | Revisão em dias alternados | Horário escolhido e dia curto sem revisão |
 | `test-payload-8.json` | Revisão em conflito com unidade fixada | `HORARIO_OCUPADO` no primeiro dia |
 
-Execute o script com a aplicação em funcionamento e as variáveis de ambiente carregadas:
+Com a aplicação em execução e `.env` carregado, execute:
 
 ```bash
 set -a && source .env && set +a
 python3 scripts/test-timefold-integration.py
 ```
 
-O script envia os cinco payloads, acompanha a conclusão dos quatro planejamentos aceitos e valida alocações, durações, disponibilidade, sobreposições, pré-requisitos, sequência curricular e unidades fixadas.
-
-Última execução registrada: **os cinco cenários passaram**.
+O script envia os oito payloads, acompanha os sete planejamentos aceitos e valida alocações, durações, disponibilidade, sobreposições, pré-requisitos, sequência curricular, unidades fixadas e revisões.
 
 ## 8. Configuração
 
@@ -340,7 +241,6 @@ quarkus.log.level=INFO
 
 timefold.model.api-version=v1
 timefold.model.name=my-model
-
 timefold.model.contact.email=example@acme.com
 timefold.model.contact.name=A.C.M.E.
 timefold.model.contact.url=https://acme.com
@@ -348,56 +248,35 @@ timefold.model.contact.url=https://acme.com
 timefold.api-key=${TIMEFOLD_API_KEY}
 ```
 
-Ajuste os limites de execução e os dados de contato conforme o ambiente.
+Ajuste limites de execução e dados de contato conforme o ambiente.
 
 ## 9. Docker
-
-Inicie o serviço com:
 
 ```bash
 docker compose up -d --build
 ```
 
-A configuração utiliza a porta `8080`, o arquivo `.env` e a rede Docker externa `mediawiki_default`. Essa rede deve existir antes da inicialização.
+O serviço utiliza a porta `8080`, o arquivo `.env` e a rede Docker externa `mediawiki_default`. A rede deve existir antes da inicialização.
 
 ## 10. Estrutura do projeto
 
 ```text
 timefoldservice/
-├── .gitignore
-├── pom.xml
-├── Dockerfile
-├── compose.yaml
-├── README.md
-├── test-payload-1.json
-├── test-payload-2.json
-├── test-payload-3.json
-├── test-payload-4.json
-├── test-payload-5.json
-├── scripts/
-│   └── test-timefold-integration.py
+├── scripts/test-timefold-integration.py
+├── test-payload-1.json ... test-payload-8.json
 └── src/
-    ├── main/
-    │   ├── java/com/acme/schooltimetabling/
-    │   │   ├── config/jackson/
-    │   │   ├── domain/
-    │   │   │   ├── AvailabilityWindow.java
-    │   │   │   ├── CurriculumPosition.java
-    │   │   │   ├── StudyPlacement.java
-    │   │   │   ├── StudyUnit.java
-    │   │   │   ├── TimeGrain.java
-    │   │   │   └── Timetable.java
-    │   │   ├── rest/
-    │   │   │   ├── PinnedOverlapRequestFilter.java
-    │   │   │   ├── ScheduleConvertor.java
-    │   │   │   ├── ScheduleRequest.java
-    │   │   │   └── TimetableResource.java
-    │   │   ├── security/ApiKeyFilter.java
-    │   │   └── solver/TimetableConstraintProvider.java
-    │   └── resources/application.properties
+    ├── main/java/com/acme/schooltimetabling/
+    │   ├── allocation/ (ExtraTimeDistributor, ReviewPlanner)
+    │   ├── domain/ (AvailabilityWindow, CurriculumPosition, ReviewSession,
+    │   │            StudyPlacement, StudyUnit, TimeGrain, Timetable)
+    │   ├── rest/ (PinnedOverlapRequestFilter, ScheduleConvertor,
+    │   │         ScheduleRequest, TimetableResource)
+    │   ├── security/ApiKeyFilter
+    │   └── solver/TimetableConstraintProvider
     └── test/java/com/acme/schooltimetabling/
-        ├── rest/PinnedOverlapRequestFilterTest.java
-        └── solver/TimetableConstraintProviderTest.java
+        ├── allocation/ (ExtraTimeDistributorTest, ReviewPlannerTest)
+        ├── rest/ (PinnedOverlapRequestFilterTest, ScheduleConvertorTest)
+        └── solver/TimetableConstraintProviderTest
 ```
 
 ## 11. Próximas evoluções
@@ -407,4 +286,4 @@ timefoldservice/
 
 ## 12. Princípio arquitetural
 
-**O WikiStudy define o que estudar, as prioridades e a disponibilidade. O Timefold Service organiza as unidades no calendário.**
+**O WikiStudy define conteúdos, prioridades e disponibilidade. O Timefold Service organiza as unidades no calendário e reserva os horários de revisão.**
