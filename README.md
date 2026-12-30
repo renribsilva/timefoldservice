@@ -308,6 +308,9 @@ Os cinco payloads `test-payload-1.json` a `test-payload-5.json` cobrem:
 | `test-payload-3.json` | Unidades fixadas | Horários e durações preservados |
 | `test-payload-4.json` | Janelas menores que a duração mínima | Unidades inviáveis e dependentes não alocadas |
 | `test-payload-5.json` | Conflito entre unidades fixadas | HTTP `400` / `TIMEFOLD-20001` |
+| `test-payload-6.json` | Revisão diária | Três revisões no começo de cada dia |
+| `test-payload-7.json` | Revisão em dias alternados | Horário escolhido respeitado e dia curto sem revisão |
+| `test-payload-8.json` | Revisão em conflito com unidade fixada | `HORARIO_OCUPADO` no primeiro dia |
 
 Execute o script com a aplicação em funcionamento e as variáveis de ambiente carregadas:
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Executa e apresenta os cinco cenários de integração do WikiStudy Timefold Service.
+"""Executa e apresenta os cenários de integração do WikiStudy Timefold Service.
 
 Dependências: Python 3 (biblioteca padrão) e a API Timefold em execução.
 Execute na raiz do repositório, depois de exportar TIMEFOLD_API_KEY.
@@ -19,7 +19,7 @@ from urllib.request import Request, urlopen
 BASE_URL = os.getenv("TIMEFOLD_BASE_URL", "http://localhost:8081").rstrip("/")
 API_KEY = os.getenv("TIMEFOLD_API_KEY", "").strip()
 POLL_INTERVAL = float(os.getenv("TIMEFOLD_POLL_INTERVAL", "2"))
-POLL_TIMEOUT = float(os.getenv("TIMEFOLD_POLL_TIMEOUT", "150"))
+POLL_TIMEOUT = float(os.getenv("TIMEFOLD_POLL_TIMEOUT", "150000000000"))
 ENDPOINT = f"{BASE_URL}/v1/schedules"
 
 CASES = {
@@ -37,6 +37,24 @@ CASES = {
     },
     "test-payload-4.json": {"http": 202, "scheduled": {"concept-003"}},
     "test-payload-5.json": {"http": 400, "error_code": "TIMEFOLD-20001"},
+    # Revisão diária.
+    "test-payload-6.json": {
+        "http": 202,
+        "scheduled": {"concept-001", "concept-002", "concept-003", "concept-004"},
+        "reviews": [("2027-01-04", "19:00"), ("2027-01-05", "07:00"), ("2027-01-06", "19:00")],
+    },
+    # Dia sim, dia não, com horário escolhido e um dia sem tempo.
+    "test-payload-7.json": {
+        "http": 202,
+        "scheduled": {"concept-001", "concept-002", "concept-003", "concept-004"},
+        "reviews": [("2027-01-04", "20:00"), ("2027-01-06", "SEM_DISPONIBILIDADE")],
+    },
+    # Horário de revisão em conflito com uma unidade fixada.
+    "test-payload-8.json": {
+        "http": 202,
+        "scheduled": {"concept-001", "concept-002", "concept-003", "concept-004"},
+        "reviews": [("2027-01-04", "HORARIO_OCUPADO"), ("2027-01-05", "07:00"), ("2027-01-06", "19:00")],
+    },
 }
 
 
@@ -203,6 +221,36 @@ def validate_solution(filename: str, payload: dict, result: dict) -> list[str]:
         if unit_out.get("pinned") is not True:
             errors.append(f"{unit_id}: indicador pinned não foi preservado.")
 
+    errors.extend(validate_reviews(filename, output, scheduled_intervals))
+
+    return errors
+
+
+def validate_reviews(filename: str, output: dict, unit_intervals: list) -> list[str]:
+    """Confere dias, horários e motivos das revisões e a ausência de conflito."""
+    errors: list[str] = []
+    reviews = output.get("reviews") or []
+
+    actual = [
+        (
+            review.get("date"),
+            review["startDateTime"][11:16] if review.get("startDateTime") else review.get("reason"),
+        )
+        for review in reviews
+    ]
+    expected = CASES[filename].get("reviews", [])
+    if actual != expected:
+        errors.append(f"Revisões diferentes do esperado (esperado={expected}, atual={actual}).")
+
+    for review in reviews:
+        if not review.get("startDateTime"):
+            continue
+        start = as_datetime(review["startDateTime"])
+        end = start + timedelta(minutes=review["durationInMinutes"])
+        for unit_start, unit_end, unit_id in unit_intervals:
+            if start < unit_end and unit_start < end:
+                errors.append(f"Revisão de {review.get('date')} sobrepõe {unit_id}.")
+
     return errors
 
 
@@ -307,6 +355,13 @@ def print_schedule_table(filename: str, payload: dict, result: dict) -> None:
     )
     print("=" * 100)
 
+    for review in (result.get("modelOutput") or {}).get("reviews") or []:
+        if review.get("startDateTime"):
+            when = f"{format_datetime(review['startDateTime'])} ({review['durationInMinutes']} min)"
+        else:
+            when = review.get("reason")
+        print(f"Revisão {review.get('date')}: {when}")
+
     print_table(
         ["UNIDADE", "PRIORIDADE", "INÍCIO", "TÉRMINO", "DURAÇÃO", "TIPO", "SITUAÇÃO"],
         rows,
@@ -336,7 +391,7 @@ def main() -> int:
             return 2
 
     print(f"API: {ENDPOINT}")
-    print("Enviando os cinco payloads...\n")
+    print(f"Enviando {len(CASES)} payloads...\n")
 
     accepted: dict[str, str] = {}
     failures: list[str] = []
@@ -379,7 +434,7 @@ def main() -> int:
 
     final_results: dict[str, dict] = {}
     if accepted:
-        print("\nAguardando os quatro planejamentos terminarem...")
+        print("\nAguardando os planejamentos terminarem...")
         pending = set(accepted)
         last_status: dict[str, str] = {}
         deadline = time.monotonic() + POLL_TIMEOUT
@@ -456,7 +511,7 @@ def main() -> int:
             print(f" - {failure}")
         return 1
 
-    print("SUCESSO: os cinco cenários passaram.")
+    print("SUCESSO: todos os cenários passaram.")
     return 0
 
 

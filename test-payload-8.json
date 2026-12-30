@@ -1,0 +1,114 @@
+{
+  "config": {},
+  "modelInput": {
+    "contentVersion": "1.0.0",
+    "timeConfiguration": {
+      "granularityInMinutes": 15,
+      "days": [
+        {
+          "startDateTime": "2027-01-04T19:00:00-03:00",
+          "endDateTime": "2027-01-04T22:00:00-03:00",
+          "reviewStartDateTime": "2027-01-04T19:00:00-03:00"
+        },
+        {
+          "startDateTime": "2027-01-05T07:00:00-03:00",
+          "endDateTime": "2027-01-05T09:00:00-03:00"
+        },
+        {
+          "startDateTime": "2027-01-06T19:00:00-03:00",
+          "endDateTime": "2027-01-06T21:00:00-03:00"
+        }
+      ]
+    },
+    "units": [
+      {
+        "id": "concept-001",
+        "minDurationInMinutes": 45,
+        "allocatedDurationInMinutes": 45,
+        "priority": 90,
+        "prerequisiteIds": [],
+        "startDateTime": "2027-01-04T19:00:00-03:00",
+        "pinned": true,
+        "curriculumPosition": {
+          "areaId": "LC",
+          "areaOrder": 1,
+          "moduleId": "lc-module-01",
+          "moduleOrder": 1,
+          "themeId": "lc-theme-01",
+          "themeOrder": 1,
+          "thematicUnitId": "lc-unit-01",
+          "thematicUnitOrder": 1,
+          "topicId": "topic-concept-001",
+          "topicOrder": 1
+        }
+      },
+      {
+        "id": "concept-002",
+        "minDurationInMinutes": 30,
+        "allocatedDurationInMinutes": 30,
+        "priority": 80,
+        "prerequisiteIds": [
+          "concept-001"
+        ],
+        "startDateTime": "2027-01-04T20:00:00-03:00",
+        "pinned": true,
+        "curriculumPosition": {
+          "areaId": "LC",
+          "areaOrder": 1,
+          "moduleId": "lc-module-02",
+          "moduleOrder": 2,
+          "themeId": "lc-theme-02",
+          "themeOrder": 1,
+          "thematicUnitId": "lc-unit-02",
+          "thematicUnitOrder": 1,
+          "topicId": "topic-concept-002",
+          "topicOrder": 1
+        }
+      },
+      {
+        "id": "concept-003",
+        "minDurationInMinutes": 60,
+        "priority": 70,
+        "prerequisiteIds": [],
+        "pinned": false,
+        "curriculumPosition": {
+          "areaId": "LC",
+          "areaOrder": 1,
+          "moduleId": "lc-module-03",
+          "moduleOrder": 3,
+          "themeId": "lc-theme-03",
+          "themeOrder": 1,
+          "thematicUnitId": "lc-unit-03",
+          "thematicUnitOrder": 1,
+          "topicId": "topic-concept-003",
+          "topicOrder": 1
+        }
+      },
+      {
+        "id": "concept-004",
+        "minDurationInMinutes": 30,
+        "priority": 60,
+        "prerequisiteIds": [
+          "concept-002"
+        ],
+        "pinned": false,
+        "curriculumPosition": {
+          "areaId": "LC",
+          "areaOrder": 1,
+          "moduleId": "lc-module-04",
+          "moduleOrder": 4,
+          "themeId": "lc-theme-04",
+          "themeOrder": 1,
+          "thematicUnitId": "lc-unit-04",
+          "thematicUnitOrder": 1,
+          "topicId": "topic-concept-004",
+          "topicOrder": 1
+        }
+      }
+    ],
+    "review": {
+      "everyDays": 1,
+      "minDurationInMinutes": 30
+    }
+  }
+}
