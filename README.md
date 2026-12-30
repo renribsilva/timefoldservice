@@ -1,36 +1,30 @@
 # WikiStudy Timefold Service
 
-Serviço de otimização de cronogramas de estudo do **WikiStudy**, desenvolvido com Java, Quarkus e Timefold Solver.
+Serviço de otimização de cronogramas de estudo do **WikiStudy**, desenvolvido com Java 21, Quarkus e Timefold Solver.
 
-Recebe unidades programáveis, prioridades, disponibilidades e sessões de revisão preparadas pelo WikiStudy. Retorna uma distribuição otimizada de horários.
+Recebe unidades de estudo, prioridades, pré-requisitos e janelas de disponibilidade. Retorna uma distribuição otimizada de horários e durações.
 
 ## 1. Responsabilidades
 
-| WikiStudy | Timefold |
+| WikiStudy | Timefold Service |
 |---|---|
-| Identifica unidades programáveis | Seleciona unidades para o planejamento |
-| Calcula prioridades pedagógicas | Utiliza as prioridades recebidas |
-| Define tempos mínimos | Distribui o tempo disponível |
-| Informa pré-requisitos | Respeita precedências |
-| Informa disponibilidade | Posiciona sessões |
-| Registra conclusões e interrupções | Não controla aprendizagem |
-| Prepara sessões de revisão | Posiciona revisões |
-
-O estudante informa sua disponibilidade, define prioridades pessoais dos módulos e escolhe os conteúdos e a duração das revisões.
+| Define conteúdos e prioridades | Seleciona unidades para alocação |
+| Define durações mínimas | Otimiza as durações |
+| Informa pré-requisitos | Respeita as precedências |
+| Informa disponibilidade | Distribui as sessões |
+| Controla progresso e aprendizagem | Não controla aprendizagem |
+| Prepara sessões de revisão | Revisões ainda não implementadas |
 
 ## 2. Tecnologias
 
-| Tecnologia | Versão / utilização |
+| Tecnologia | Versão |
 |---|---|
 | Java | 21 |
 | Quarkus | 3.40.1.2 |
-| Timefold Solver CE | 2.9.0 |
+| Timefold Solver Service | 2.9.0 |
 | Maven | Build |
-| REST API | Integração |
 | Jackson | JSON |
 | Docker | Containerização |
-| Caddy | Proxy reverso |
-| Tailscale Funnel | Exposição externa |
 
 ## 3. Arquitetura
 
@@ -38,7 +32,16 @@ O estudante informa sua disponibilidade, define prioridades pessoais dos módulo
 WikiStudy
     |
     v
-ScheduleRequest
+POST /v1/schedules
+    |
+    v
+ApiKeyFilter
+    |
+    v
+PinnedOverlapRequestFilter
+    |
+    v
+Timefold Service
     |
     v
 ScheduleConvertor
@@ -50,9 +53,6 @@ Timetable
 Timefold Solver
     |
     v
-Timetable otimizado
-    |
-    v
 ScheduleConvertor
     |
     v
@@ -62,89 +62,90 @@ Resposta REST
 WikiStudy
 ```
 
-### Componentes principais
+### Componentes
 
 | Componente | Responsabilidade |
 |---|---|
 | `ScheduleRequest` | DTO de entrada e saída |
-| `ScheduleConvertor` | Conversão entre DTO e modelo do Solver |
+| `ScheduleConvertor` | Validação e conversão dos dados |
 | `Timetable` | Modelo de planejamento |
-| `StudyUnit` | Unidade programável |
-| `TimeGrain` | Instante possível para início de sessão |
-| `AvailabilityWindow` | Intervalo disponível |
-| `TimetableConstraintProvider` | Restrições e preferências do Solver |
-
-O `ScheduleConvertor` também preserva os dados originais ao incorporar os horários calculados à resposta.
+| `StudyUnit` | Unidade de estudo e variável de planejamento |
+| `StudyPlacement` | Horário e duração alocados |
+| `TimeGrain` | Possibilidade de início |
+| `AvailabilityWindow` | Janela de disponibilidade |
+| `TimetableConstraintProvider` | Restrições e objetivos de otimização |
+| `ApiKeyFilter` | Autenticação por API Key |
+| `PinnedOverlapRequestFilter` | Rejeição antecipada de conflitos entre unidades fixadas |
 
 ## 4. Regras de planejamento
 
-| Regra | Definição |
+### Restrições obrigatórias
+
+- Cada unidade deve caber integralmente em uma janela de disponibilidade.
+- Não são permitidas sobreposições entre unidades.
+- Pré-requisitos precisam estar alocados e terminar antes das unidades dependentes.
+- A duração não pode ser inferior ao mínimo.
+- As durações respeitam incrementos de 15 minutos.
+- Unidades fixadas preservam seus horários e durações.
+- Unidades fixadas precisam respeitar a disponibilidade.
+- Unidades fixadas não podem apresentar conflitos de horário.
+
+### Otimização
+
+O Solver utiliza `HardMediumSoftScore`:
+
+| Nível | Objetivo |
 |---|---|
-| Disponibilidade | Respeitar os intervalos informados |
-| Sobreposição | Impedir conflitos entre sessões |
-| Pré-requisitos | A sessão anterior deve terminar antes da dependente |
-| Prioridade | Se nem tudo couber, deixar de fora a menor soma de prioridades |
-| Tempo mínimo | Nunca reduzir o valor informado pelo WikiStudy |
-| Tempo adicional | Permitir alocação superior ao mínimo |
-| Sessões | Uma por unidade programável |
-| Horário fixado | Preservar sessões fixadas |
-| Granularidade atual | 15 minutos |
-| Intervalos | Utilizar intervalos semiabertos `[início, término)` |
-| Equilíbrio | Distribuir a carga entre os dias |
+| Hard | Respeitar as restrições obrigatórias |
+| Medium | Recompensar prioridades e controlar duração adicional enquanto existirem unidades não alocadas |
+| Soft | Recompensar duração adicional conforme prioridade e preferir horários de início mais cedo |
 
-A prioridade pedagógica é calculada pelo WikiStudy. O Timefold recebe esse valor e o utiliza na otimização.
+As unidades são ordenadas por prioridade decrescente na inicialização do modelo, como apoio à heurística de alocação.
 
-**Granularidade:** a configuração atual do Timefold utiliza intervalos de 15 minutos. A granularidade funcional de 10 minutos definida anteriormente para o WikiStudy ainda não está implementada no serviço. Para adotá-la, será necessário alterar e validar a configuração e o modelo de horários.
+### Granularidade
 
-### Pré-requisitos compartilhados
+A configuração atual utiliza intervalos de 15 minutos para gerar horários candidatos.
 
-- Um pré-requisito compartilhado deve ser programado uma única vez, mesmo quando várias unidades dependem dele.
-- Sua duração é de 15 minutos.
-- A conclusão e a elegibilidade dos dependentes são controladas pelo WikiStudy.
-- O Timefold respeita a precedência informada.
+As durações também são incrementadas em 15 minutos, a partir da duração mínima de cada unidade.
 
-A regra de agregação de prioridade para pré-requisitos compartilhados ainda precisa ser formalizada.
+### Unidades fixadas
 
-### Horários fixados
-
-Uma unidade pode receber:
+Uma unidade pode ser marcada como `pinned`.
 
 ```json
 {
-  "pinned": true,
-  "startDateTime": "2027-01-04T19:00:00-03:00"
+  "id": "concept-001",
+  "minDurationInMinutes": 45,
+  "allocatedDurationInMinutes": 45,
+  "priority": 90,
+  "prerequisiteIds": [],
+  "startDateTime": "2027-01-04T19:00:00-03:00",
+  "pinned": true
 }
 ```
 
-O Solver deve preservar esse horário. Uma unidade fixada precisa possuir `startDateTime`.
+O horário e a duração são preservados.
 
-### Revisões espaçadas
-
-- O estudante escolhe livremente os conteúdos.
-- O estudante define a duração, com mínimo de 30 minutos.
-- É permitida no máximo uma sessão de revisão por dia.
-- O WikiStudy prepara e envia a sessão.
-- O Timefold apenas posiciona a sessão.
-
-A duração e os conteúdos da revisão não podem ser alterados pelo Solver.
+Conflitos entre unidades fixadas são identificados antes da criação do dataset e retornam HTTP 400.
 
 ## 5. API
 
-### Criar planejamento
+### Autenticação
 
-```http
-POST /v1/schedules
-```
-
-Autenticação:
+As requisições utilizam:
 
 ```http
 Authorization: Bearer <TIMEFOLD_API_KEY>
 ```
 
-### Payload
+### Criar planejamento
 
-Exemplo baseado no contrato técnico atual:
+```http
+POST /v1/schedules
+Content-Type: application/json
+```
+
+### Payload
 
 ```json
 {
@@ -163,14 +164,14 @@ Exemplo baseado no contrato técnico atual:
     "units": [
       {
         "id": "concept-001",
-        "durationInMinutes": 45,
+        "minDurationInMinutes": 45,
         "priority": 90,
         "prerequisiteIds": [],
         "pinned": false
       },
       {
         "id": "concept-002",
-        "durationInMinutes": 30,
+        "minDurationInMinutes": 30,
         "priority": 80,
         "prerequisiteIds": ["concept-001"],
         "pinned": false
@@ -180,13 +181,26 @@ Exemplo baseado no contrato técnico atual:
 }
 ```
 
-**Limitação do contrato atual:** `durationInMinutes` não distingue tempo mínimo de tempo efetivamente alocado. Essa evolução ainda está pendente.
+### Campos principais
 
-O exemplo representa a granularidade atual de 15 minutos, não a granularidade funcional de 10 minutos anteriormente definida.
+| Campo | Descrição |
+|---|---|
+| `contentVersion` | Versão dos dados de entrada |
+| `granularityInMinutes` | Intervalo entre horários candidatos |
+| `days` | Janelas de disponibilidade |
+| `id` | Identificador da unidade |
+| `minDurationInMinutes` | Duração mínima |
+| `allocatedDurationInMinutes` | Duração informada para unidades fixadas |
+| `priority` | Prioridade da unidade |
+| `prerequisiteIds` | Unidades que precisam ser concluídas antes |
+| `startDateTime` | Horário inicial, obrigatório para unidades fixadas |
+| `pinned` | Indica se a unidade deve permanecer fixada |
+
+Para unidades livres, a duração é definida pelo Solver. O limite máximo é determinado internamente a partir da disponibilidade.
 
 ### Resposta
 
-A criação retorna `202 Accepted` e um identificador para consulta.
+Uma requisição aceita retorna HTTP `202 Accepted` e um identificador:
 
 ```json
 {
@@ -201,38 +215,57 @@ A criação retorna `202 Accepted` e um identificador para consulta.
 GET /v1/schedules/{id}
 ```
 
-A resposta disponibiliza o estado da execução, o score e o resultado do planejamento.
+A consulta retorna o estado da execução, o score e as unidades alocadas.
 
-Estados observados:
+### Estados
 
 | Estado | Significado |
 |---|---|
-| `DATASET_CREATED` | Planejamento criado |
-| `SOLVING_ACTIVE` | Otimização em andamento |
+| `DATASET_CREATED` | Dataset criado |
+| `DATASET_VALIDATED` | Etapa de validação registrada |
+| `SOLVING_ACTIVE` | Solver em execução |
 | `SOLVING_COMPLETED` | Otimização concluída |
+| `SOLVING_FAILED` | Falha durante o processamento |
 
-O WikiStudy deve consultar o resultado até a conclusão do processamento.
+O campo `validationResult` pode retornar `VALIDATION_NOT_SUPPORTED`, pois a validação detalhada da plataforma não está implementada.
 
-## 6. Configuração local
+### Erros
+
+Conflitos entre unidades fixadas retornam:
+
+```http
+HTTP/1.1 400 Bad Request
+```
+
+Exemplo:
+
+```json
+{
+  "code": "TIMEFOLD-20001",
+  "message": "As unidades fixadas possuem horários sobrepostos: concept-001 e concept-002."
+}
+```
+
+## 6. Execução local
 
 ### Requisitos
 
 - Java 21
 - Maven
 - Git
-- Chave de API do Timefold
+- API Key do Timefold
 
-### Variáveis de ambiente
+### Configurar ambiente
 
 Criar `.env` na raiz:
 
 ```env
-TIMEFOLD_API_KEY=sua_chave_aqui
+TIMEFOLD_API_KEY=sua_chave
 ```
 
 Não versionar esse arquivo.
 
-### Executar
+### Iniciar aplicação
 
 ```bash
 set -a && source .env && set +a
@@ -248,33 +281,63 @@ Aplicação:
 http://localhost:8081
 ```
 
-### Outros comandos
+### Comandos
 
 ```bash
-# Saúde
-curl http://localhost:8081/q/health
-
 # Compilação
 mvn clean compile
 
 # Testes
-mvn test
+mvn clean test
+
+# Saúde
+curl http://localhost:8081/q/health
 ```
 
-### Teste de integração
+## 7. Testes
 
-Enviar o arquivo `test-payload.json`:
+### Automatizados
+
+Os testes de `TimetableConstraintProviderTest` verificam:
+
+- Sobreposição.
+- Disponibilidade.
+- Pré-requisitos.
+- Prioridades.
+- Duração mínima e adicional.
+- Alocação de unidades.
+- Restrições de horários.
+
+Executar:
 
 ```bash
-set -a && source .env && set +a
+mvn clean test
+```
 
+### Cenários de integração
+
+Os arquivos JSON na raiz do projeto representam cinco cenários:
+
+| Arquivo | Cenário | Resultado esperado |
+|---|---|---|
+| `test-payload-1.json` | Alocação completa em múltiplas janelas | Todas as unidades alocadas |
+| `test-payload-2.json` | Disponibilidade limitada | Priorização das unidades |
+| `test-payload-3.json` | Unidades fixadas | Preservação dos horários |
+| `test-payload-4.json` | Pré-requisitos impossíveis | Dependentes não alocadas |
+| `test-payload-5.json` | Conflito entre unidades fixadas | HTTP 400 |
+
+Exemplo:
+
+```bash
 curl -i -X POST http://localhost:8081/v1/schedules \
   -H "Authorization: Bearer $TIMEFOLD_API_KEY" \
   -H "Content-Type: application/json" \
-  --data-binary @test-payload.json
+  --data-binary @test-payload-1.json
 ```
 
-## 7. Configurações
+Os cinco cenários foram executados manualmente e apresentaram os resultados esperados.
+
+## 8. Configuração
 
 Arquivo:
 
@@ -305,9 +368,27 @@ timefold.application.contact.url=https://acme.com
 timefold.api-key=${TIMEFOLD_API_KEY}
 ```
 
-Os limites de execução devem ser ajustados conforme a complexidade dos planejamentos. Os dados de contato e o nome da aplicação devem ser substituídos pelos valores definitivos do projeto.
+Os limites de execução devem ser ajustados conforme a complexidade dos planejamentos.
 
-## 8. Estrutura do projeto
+Os dados de nome e contato ainda são valores de exemplo.
+
+## 9. Docker
+
+O serviço utiliza Docker Compose.
+
+```bash
+docker compose up -d --build
+```
+
+A configuração atual:
+
+- Executa o serviço na porta 8080.
+- Utiliza o arquivo `.env`.
+- Conecta-se à rede Docker externa `mediawiki_default`.
+
+Essa rede precisa existir antes da inicialização.
+
+## 10. Estrutura do projeto
 
 ```text
 timefoldservice/
@@ -315,90 +396,53 @@ timefoldservice/
 ├── .gitignore
 ├── pom.xml
 ├── Dockerfile
+├── compose.yaml
 ├── README.md
-├── test-payload.json
+├── test-payload-1.json
+├── test-payload-2.json
+├── test-payload-3.json
+├── test-payload-4.json
+├── test-payload-5.json
 └── src/
     ├── main/
     │   ├── java/
     │   │   └── com/acme/schooltimetabling/
+    │   │       ├── config/
+    │   │       │   └── jackson/
     │   │       ├── domain/
-    │   │       │   ├── Timetable.java
+    │   │       │   ├── AvailabilityWindow.java
+    │   │       │   ├── StudyPlacement.java
     │   │       │   ├── StudyUnit.java
     │   │       │   ├── TimeGrain.java
-    │   │       │   └── AvailabilityWindow.java
-    │   │       └── rest/
-    │   │           ├── TimetableResource.java
-    │   │           ├── ScheduleRequest.java
-    │   │           └── ScheduleConvertor.java
+    │   │       │   └── Timetable.java
+    │   │       ├── rest/
+    │   │       │   ├── PinnedOverlapRequestFilter.java
+    │   │       │   ├── ScheduleConvertor.java
+    │   │       │   ├── ScheduleRequest.java
+    │   │       │   └── TimetableResource.java
+    │   │       ├── security/
+    │   │       │   └── ApiKeyFilter.java
+    │   │       └── solver/
+    │   │           └── TimetableConstraintProvider.java
     │   └── resources/
     │       └── application.properties
     └── test/
         └── java/
+            └── com/acme/schooltimetabling/
+                └── solver/
+                    └── TimetableConstraintProviderTest.java
 ```
 
-## 9. Segurança
+## 11. Próximas evoluções
 
-- Não versionar `.env`.
-- Não expor a API Key em logs ou no frontend.
-- Realizar chamadas pelo backend do WikiStudy.
-- Utilizar HTTPS em ambientes externos.
-- Proteger os endpoints com autenticação.
-
-## 10. Estado do desenvolvimento
-
-### Funcionando e testado
-
-- [x] Compilação do projeto.
-- [x] Inicialização da API REST.
-- [x] Autenticação por API Key.
-- [x] Criação de planejamentos.
-- [x] Consulta de planejamentos.
-- [x] Conversão entre DTO e modelo interno.
-- [x] Execução do Solver.
-- [x] Retorno de horários calculados.
-- [x] Finalização da execução.
-
-### Pendente de validação ou implementação
-
-- [ ] Validar todas as constraints.
-- [ ] Testar ausência de sobreposição.
-- [ ] Testar disponibilidade em múltiplos dias.
-- [ ] Validar precedência dos pré-requisitos.
-- [ ] Validar horários fixados.
-- [ ] Validar priorização pedagógica.
-- [ ] Implementar seleção com disponibilidade insuficiente.
-- [ ] Separar tempo mínimo e tempo alocado.
-- [ ] Implementar distribuição de tempo adicional.
-- [ ] Alterar a granularidade de 15 para 10 minutos, caso o requisito funcional seja mantido.
-- [ ] Implementar sessões de revisão.
-- [ ] Garantir uma revisão por dia.
-- [ ] Implementar equilíbrio da carga diária.
-- [ ] Criar testes automatizados das regras.
-
-### Resultado do primeiro teste
-
-```text
-solverStatus: SOLVING_COMPLETED
-score: 0hard/0medium/0soft
-validation: VALIDATION_NOT_SUPPORTED
-```
-
-A execução foi concluída e retornou horários, mas esses resultados não comprovam que as regras de negócio estejam implementadas corretamente.
-
-A validação das constraints e do score continua pendente.
-
-## 11. Direção de implementação
-
-1. Adequar o contrato da API às regras do WikiStudy.
-2. Implementar e testar as restrições obrigatórias.
-3. Implementar seleção e alocação de tempo.
-4. Incorporar pré-requisitos compartilhados.
-5. Implementar revisões espaçadas.
-6. Implementar equilíbrio e diversidade.
-7. Validar cada funcionalidade com testes.
-
-A infraestrutura Quarkus e o Solver existentes devem ser preservados, adaptando os modelos gradualmente.
+- Implementar sessões de revisão espaçada.
+- Limitar a uma revisão por dia.
+- Definir agregação e prioridade de pré-requisitos compartilhados.
+- Implementar equilíbrio da carga entre dias.
+- Validar ciclos de dependência.
+- Criar testes automatizados de integração para os filtros e endpoints.
+- Avaliar a adoção da granularidade funcional de 10 minutos.
 
 ## 12. Princípio arquitetural
 
-**WikiStudy define o que estudar e sua prioridade. O estudante define sua disponibilidade e suas revisões. O Timefold organiza as sessões no calendário.**
+**O WikiStudy define o que estudar, as prioridades e a disponibilidade. O Timefold Service organiza as unidades no calendário.**
