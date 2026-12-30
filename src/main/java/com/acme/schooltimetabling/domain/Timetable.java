@@ -1,5 +1,7 @@
 package com.acme.schooltimetabling.domain;
 
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 
@@ -40,7 +42,7 @@ public class Timetable implements SolverModel<HardMediumSoftScore> {
 
         this.timeGrains = timeGrains;
         this.availabilityWindows = availabilityWindows;
-        this.studyUnits = studyUnits;
+        this.studyUnits = orderStudyUnits(studyUnits);
 
         synchronizePossibleStartTimes();
     }
@@ -68,8 +70,32 @@ public class Timetable implements SolverModel<HardMediumSoftScore> {
     }
 
     public void setStudyUnits(List<StudyUnit> studyUnits) {
-        this.studyUnits = studyUnits;
+        this.studyUnits = orderStudyUnits(studyUnits);
         synchronizePossibleStartTimes();
+    }
+
+    /**
+     * Ordena as entidades por prioridade decrescente.
+     *
+     * O objetivo é fazer com que unidades mais prioritárias
+     * sejam consideradas primeiro pela heurística construtiva.
+     *
+     * A ordenação é estável: unidades com a mesma prioridade
+     * preservam sua ordem original.
+     */
+    private List<StudyUnit> orderStudyUnits(List<StudyUnit> units) {
+
+        if (units == null) {
+            return null;
+        }
+
+        List<StudyUnit> orderedUnits = new ArrayList<>(units);
+
+        orderedUnits.sort(
+                Comparator.comparingInt(StudyUnit::getPriority)
+                        .reversed());
+
+        return orderedUnits;
     }
 
     /**
@@ -90,9 +116,10 @@ public class Timetable implements SolverModel<HardMediumSoftScore> {
                 : List.of();
 
         for (StudyUnit studyUnit : studyUnits) {
-            studyUnit.setPossibleStartTimes(availableGrains);
-            studyUnit.setPossibleAvailabilityWindows(availableWindows);
 
+            studyUnit.setPossibleStartTimes(availableGrains);
+
+            studyUnit.setPossibleAvailabilityWindows(availableWindows);
         }
     }
 

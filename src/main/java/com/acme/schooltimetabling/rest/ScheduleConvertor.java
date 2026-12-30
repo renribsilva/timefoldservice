@@ -45,7 +45,10 @@ public class ScheduleConvertor implements
 
         int granularity = input.timeConfiguration().granularityInMinutes();
 
-        // Gera os horários possíveis exclusivamente a partir da disponibilidade.
+        /*
+         * Gera a grade de horários exclusivamente a partir
+         * das janelas de disponibilidade.
+         */
         for (ScheduleRequest.AvailabilityDayRequest day : input.timeConfiguration().days()) {
 
             AvailabilityWindow window = new AvailabilityWindow(
@@ -79,42 +82,66 @@ public class ScheduleConvertor implements
 
         for (ScheduleRequest.StudyUnitRequest unit : input.units()) {
 
-            /*
-             * O horário inicial não é adicionado à grade global.
-             *
-             * Para unidades não fixadas, ele será utilizado como
-             * placement inicial somente se coincidir com um horário
-             * já existente na grade.
-             */
             TimeGrain startTimeGrain = null;
 
             if (unit.startDateTime() != null) {
 
-                startTimeGrain = timeGrainsByInstant.get(
-                        unit.startDateTime().toInstant());
-            }
+                if (unit.pinned()) {
 
-            /*
-             * Unidades fixadas precisam preservar exatamente
-             * o horário informado, mesmo fora da grade global.
-             */
-            if (unit.pinned() && startTimeGrain == null) {
+                    /*
+                     * Uma unidade fixada preserva exatamente
+                     * o horário informado na entrada.
+                     *
+                     * Não depende de o horário pertencer
+                     * à grade global.
+                     */
+                    startTimeGrain = new TimeGrain(
+                            unit.startDateTime());
 
-                startTimeGrain = new TimeGrain(
-                        unit.startDateTime());
+                } else {
+
+                    /*
+                     * Para unidades livres, utiliza somente
+                     * horários existentes na grade global.
+                     */
+                    TimeGrain candidate = timeGrainsByInstant.get(
+                            unit.startDateTime().toInstant());
+
+                    /*
+                     * O placement inicial só é aceito quando
+                     * a duração mínima cabe na disponibilidade.
+                     */
+                    if (candidate != null
+                            && fitsAnyAvailability(
+                                    availabilityWindows,
+                                    candidate.dateTime(),
+                                    unit.minDurationInMinutes())) {
+
+                        startTimeGrain = candidate;
+                    }
+                }
             }
 
             int maxDurationInMinutes = Math.max(
                     unit.minDurationInMinutes(),
                     longestAvailabilityInMinutes);
 
-            if (unit.pinned() && unit.allocatedDurationInMinutes() != null) {
+            /*
+             * Uma unidade fixada precisa comportar sua duração
+             * original, mesmo quando ela supera a maior janela.
+             */
+            if (unit.pinned()
+                    && unit.allocatedDurationInMinutes() != null) {
 
                 maxDurationInMinutes = Math.max(
                         maxDurationInMinutes,
                         unit.allocatedDurationInMinutes());
             }
 
+            /*
+             * Unidades livres começam com a duração mínima.
+             * Unidades fixadas preservam a duração informada.
+             */
             Integer initialDuration = unit.pinned()
                     ? unit.allocatedDurationInMinutes()
                     : null;
@@ -138,6 +165,21 @@ public class ScheduleConvertor implements
                 new ArrayList<>(timeGrainsByInstant.values()),
                 availabilityWindows,
                 studyUnits);
+    }
+
+    /**
+     * Verifica se um intervalo cabe integralmente
+     * em pelo menos uma janela de disponibilidade.
+     */
+    private boolean fitsAnyAvailability(
+            List<AvailabilityWindow> windows,
+            OffsetDateTime start,
+            int durationInMinutes) {
+
+        OffsetDateTime end = start.plusMinutes(durationInMinutes);
+
+        return windows.stream()
+                .anyMatch(window -> window.contains(start, end));
     }
 
     @Override
@@ -237,10 +279,15 @@ public class ScheduleConvertor implements
                     "É necessário informar pelo menos uma unidade de estudo.");
         }
 
-        // Valida as janelas de disponibilidade.
+        /*
+         * Valida as janelas de disponibilidade.
+         */
         for (ScheduleRequest.AvailabilityDayRequest day : input.timeConfiguration().days()) {
 
-            if (day.startDateTime() == null || day.endDateTime() == null) {
+            if (day == null
+                    || day.startDateTime() == null
+                    || day.endDateTime() == null) {
+
                 throw new IllegalArgumentException(
                         "Os horários de início e término da disponibilidade são obrigatórios.");
             }
@@ -253,8 +300,15 @@ public class ScheduleConvertor implements
 
         Set<String> ids = new HashSet<>();
 
-        // Valida as unidades.
+        /*
+         * Valida as unidades.
+         */
         for (ScheduleRequest.StudyUnitRequest unit : input.units()) {
+
+            if (unit == null) {
+                throw new IllegalArgumentException(
+                        "A lista de unidades não pode conter elementos nulos.");
+            }
 
             if (unit.id() == null || unit.id().isBlank()) {
                 throw new IllegalArgumentException(
@@ -289,7 +343,17 @@ public class ScheduleConvertor implements
             validatePinnedAvailability(input, unit);
         }
 
-        // Valida os pré-requisitos.
+        /*
+         * Valida sobreposição entre unidades fixadas.
+         *
+         * Essa validação acontece antes da criação do modelo
+         * e, consequentemente, antes da execução do Solver.
+         */
+        validatePinnedOverlaps(input);
+
+        /*
+         * Valida os pré-requisitos.
+         */
         for (ScheduleRequest.StudyUnitRequest unit : input.units()) {
 
             if (unit.prerequisiteIds() != null
@@ -308,6 +372,68 @@ public class ScheduleConvertor implements
                                 + unit.id());
             }
         }
+    }
+
+    /**
+     * Impede que duas unidades fixadas ocupem intervalos
+     * de tempo sobrepostos.
+     *
+     * Intervalos consecutivos são permitidos.
+     */
+    private void validatePinnedOverlaps(ScheduleRequest input) {
+
+        List<ScheduleRequest.StudyUnitRequest> pinnedUnits = input.units()
+                .stream()
+                .filter(ScheduleRequest.StudyUnitRequest::pinned)
+                .toList();
+
+        for (int i = 0; i < pinnedUnits.size(); i++) {
+
+            ScheduleRequest.StudyUnitRequest first = pinnedUnits.get(i);
+
+            OffsetDateTime firstStart = first.startDateTime();
+
+            int firstDuration = getPinnedDuration(first);
+
+            OffsetDateTime firstEnd = firstStart.plusMinutes(firstDuration);
+
+            for (int j = i + 1; j < pinnedUnits.size(); j++) {
+
+                ScheduleRequest.StudyUnitRequest second = pinnedUnits.get(j);
+
+                OffsetDateTime secondStart = second.startDateTime();
+
+                int secondDuration = getPinnedDuration(second);
+
+                OffsetDateTime secondEnd = secondStart.plusMinutes(secondDuration);
+
+                boolean overlaps = firstStart.isBefore(secondEnd)
+                        && secondStart.isBefore(firstEnd);
+
+                if (overlaps) {
+                    throw new IllegalArgumentException(
+                            "As unidades fixadas possuem horários sobrepostos: "
+                                    + first.id()
+                                    + " e "
+                                    + second.id()
+                                    + ".");
+                }
+            }
+        }
+    }
+
+    /**
+     * Retorna a duração efetiva de uma unidade fixada.
+     *
+     * Quando allocatedDurationInMinutes não foi informado,
+     * utiliza a duração mínima.
+     */
+    private int getPinnedDuration(
+            ScheduleRequest.StudyUnitRequest unit) {
+
+        return unit.allocatedDurationInMinutes() != null
+                ? unit.allocatedDurationInMinutes()
+                : unit.minDurationInMinutes();
     }
 
     private void validatePinnedDuration(

@@ -1,0 +1,58 @@
+{
+  "config": {},
+  "modelInput": {
+    "timeConfiguration": {
+      "granularityInMinutes": 15,
+      "days": [
+        {
+          "startDateTime": "2027-01-04T19:00:00-03:00",
+          "endDateTime": "2027-01-04T22:00:00-03:00"
+        },
+        {
+          "startDateTime": "2027-01-05T07:00:00-03:00",
+          "endDateTime": "2027-01-05T09:00:00-03:00"
+        },
+        {
+          "startDateTime": "2027-01-06T19:00:00-03:00",
+          "endDateTime": "2027-01-06T21:00:00-03:00"
+        }
+      ]
+    },
+    "units": [
+      {
+        "id": "concept-001",
+        "minDurationInMinutes": 45,
+        "allocatedDurationInMinutes": 45,
+        "priority": 90,
+        "prerequisiteIds": [],
+        "startDateTime": "2027-01-04T19:00:00-03:00",
+        "pinned": true
+      },
+      {
+        "id": "concept-002",
+        "minDurationInMinutes": 30,
+        "allocatedDurationInMinutes": 30,
+        "priority": 80,
+        "prerequisiteIds": ["concept-001"],
+        "startDateTime": "2027-01-04T20:00:00-03:00",
+        "pinned": true
+      },
+      {
+        "id": "concept-003",
+        "minDurationInMinutes": 60,
+        "allocatedDurationInMinutes": 60,
+        "priority": 70,
+        "prerequisiteIds": [],
+        "pinned": false
+      },
+      {
+        "id": "concept-004",
+        "minDurationInMinutes": 30,
+        "allocatedDurationInMinutes": 30,
+        "priority": 60,
+        "prerequisiteIds": ["concept-002"],
+        "pinned": false
+      }
+    ]
+  }
+}
