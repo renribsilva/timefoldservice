@@ -19,8 +19,10 @@ import ai.timefold.solver.service.definition.api.dto.dataset.ModelConfig;
 import ai.timefold.solver.service.quarkus.deployment.defaults.EmptyModelConfigOverrides;
 
 import com.acme.schooltimetabling.allocation.ExtraTimeDistributor;
+import com.acme.schooltimetabling.allocation.FreeTimeCalculator;
 import com.acme.schooltimetabling.allocation.ReviewPlanner;
 import com.acme.schooltimetabling.domain.AvailabilityWindow;
+import com.acme.schooltimetabling.domain.FreeInterval;
 import com.acme.schooltimetabling.domain.StudyUnit;
 import com.acme.schooltimetabling.domain.TimeGrain;
 import com.acme.schooltimetabling.domain.Timetable;
@@ -95,7 +97,7 @@ public class ScheduleConvertor implements
                             unit.startDateTime().toInstant());
 
                     /*
-                     * O placement inicial só é aceito quando
+                     * O horário inicial só é aceito quando
                      * a duração mínima cabe na disponibilidade.
                      */
                     if (candidate != null
@@ -109,40 +111,21 @@ public class ScheduleConvertor implements
                 }
             }
 
-            // O solver usa só o mínimo; o tempo extra é distribuído depois.
-            int maxDurationInMinutes = unit.minDurationInMinutes();
-
-            /*
-             * Uma unidade fixada precisa comportar sua duração
-             * original, mesmo quando ela supera o mínimo.
-             */
-            if (unit.pinned()
-                    && unit.allocatedDurationInMinutes() != null) {
-
-                maxDurationInMinutes = Math.max(
-                        maxDurationInMinutes,
-                        unit.allocatedDurationInMinutes());
-            }
-
-            /*
-             * Unidades livres começam com a duração mínima.
-             * Unidades fixadas preservam a duração informada.
-             */
-            Integer initialDuration = unit.pinned()
+            // O solver usa o mínimo; só a unidade fixada traz outra duração.
+            Integer pinnedDuration = unit.pinned()
                     ? unit.allocatedDurationInMinutes()
                     : null;
 
             StudyUnit studyUnit = new StudyUnit(
                     unit.id(),
                     unit.minDurationInMinutes(),
-                    maxDurationInMinutes,
                     unit.priority(),
                     unit.prerequisiteIds() == null
                             ? List.of()
                             : unit.prerequisiteIds(),
                     unit.pinned(),
                     startTimeGrain,
-                    initialDuration,
+                    pinnedDuration,
                     unit.curriculumPosition());
 
             studyUnits.add(studyUnit);
@@ -215,7 +198,7 @@ public class ScheduleConvertor implements
         Map<String, ExtraTimeDistributor.Session> sessions = ExtraTimeDistributor.distribute(
                 solution.getAvailabilityWindows(),
                 solution.getStudyUnits().stream()
-                        .filter(unit -> unit.getPlacement() != null)
+                        .filter(unit -> unit.getStartTimeGrain() != null)
                         .map(unit -> new ExtraTimeDistributor.Session(
                                 unit.getId(),
                                 unit.getStartTimeGrain().dateTime(),
@@ -244,12 +227,18 @@ public class ScheduleConvertor implements
                             unit.getCurriculumPosition()));
         }
 
+        List<FreeInterval> freeTime = FreeTimeCalculator.freeIntervals(
+                solution.getAvailabilityWindows(),
+                sessions.values());
+
         return new ScheduleRequest(
                 null,
                 null,
                 outputUnits,
                 null,
-                solution.getReviews());
+                solution.getReviews(),
+                freeTime.stream().mapToInt(FreeInterval::durationInMinutes).sum(),
+                freeTime);
     }
 
     @Override
@@ -293,7 +282,9 @@ public class ScheduleConvertor implements
                 input.timeConfiguration(),
                 updatedUnits,
                 input.review(),
-                output.reviews());
+                output.reviews(),
+                output.freeMinutes(),
+                output.freeTime());
     }
 
     private void validateInput(ScheduleRequest input) {

@@ -20,15 +20,12 @@ public class TimetableConstraintProvider implements ConstraintProvider {
     // Um ponto de prioridade vale mais que qualquer soma de inversões curriculares.
     private static final int PRIORITY_WEIGHT = 100_000;
 
-    private static final int DURATION_INCREMENT_IN_MINUTES = 15;
-
     @Override
     public Constraint[] defineConstraints(ConstraintFactory constraintFactory) {
         return new Constraint[] {
                 noOverlappingStudyUnits(constraintFactory),
                 respectStudentAvailability(constraintFactory),
                 respectPrerequisites(constraintFactory),
-                consistentAssignmentAndDuration(constraintFactory),
 
                 maximizeScheduledPriority(constraintFactory),
                 preferCurricularSequence(constraintFactory),
@@ -76,38 +73,10 @@ public class TimetableConstraintProvider implements ConstraintProvider {
                         constraintFactory.forEachIncludingUnassigned(StudyUnit.class),
                         Joiners.filtering((unit, other) -> unit.getPrerequisiteIds() != null
                                 && unit.getPrerequisiteIds().contains(other.getId())))
-                .filter((unit, prerequisite) -> prerequisite.getPlacement() == null
+                .filter((unit, prerequisite) -> prerequisite.getStartTimeGrain() == null
                         || end(prerequisite).isAfter(start(unit)))
                 .penalize(HardMediumSoftScore.ONE_HARD)
                 .asConstraint("Respect study prerequisites");
-    }
-
-    /**
-     * Garante que a duração respeite os limites e o incremento.
-     */
-    Constraint consistentAssignmentAndDuration(ConstraintFactory constraintFactory) {
-        return constraintFactory
-                .forEachIncludingUnassigned(StudyUnit.class)
-                .filter(unit -> {
-                    if (unit.getPlacement() == null) {
-                        return false;
-                    }
-
-                    int allocated = unit.getAllocatedDurationInMinutes();
-
-                    if (allocated < unit.getMinDurationInMinutes()) {
-                        return true;
-                    }
-
-                    if (allocated > unit.getMaxDurationInMinutes()) {
-                        return true;
-                    }
-
-                    return (allocated - unit.getMinDurationInMinutes())
-                            % DURATION_INCREMENT_IN_MINUTES != 0;
-                })
-                .penalize(HardMediumSoftScore.ONE_HARD)
-                .asConstraint("Consistent assignment and duration");
     }
 
     /**
@@ -119,7 +88,7 @@ public class TimetableConstraintProvider implements ConstraintProvider {
     Constraint maximizeScheduledPriority(ConstraintFactory constraintFactory) {
         return constraintFactory
                 .forEach(StudyUnit.class)
-                .filter(unit -> unit.getPlacement() != null)
+                .filter(unit -> unit.getStartTimeGrain() != null)
                 .reward(
                         HardMediumSoftScore.ofMedium(PRIORITY_WEIGHT),
                         StudyUnit::getPriority)

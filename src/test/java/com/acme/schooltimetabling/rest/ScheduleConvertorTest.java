@@ -9,7 +9,6 @@ import java.util.Optional;
 import org.junit.jupiter.api.Test;
 
 import com.acme.schooltimetabling.domain.CurriculumPosition;
-import com.acme.schooltimetabling.domain.StudyPlacement;
 import com.acme.schooltimetabling.domain.StudyUnit;
 import com.acme.schooltimetabling.domain.Timetable;
 
@@ -29,16 +28,19 @@ class ScheduleConvertorTest {
                 List.of(new ScheduleRequest.StudyUnitRequest(
                         "c", 15, null, 50, List.of(), null, false, concept)),
                 null,
+                null,
+                null,
                 null);
 
         ScheduleConvertor convertor = new ScheduleConvertor();
         Timetable model = convertor.toSolverModel(request, null, Optional.empty());
         StudyUnit unit = model.getStudyUnits().get(0);
 
-        assertEquals(15, unit.getMaxDurationInMinutes());
+        unit.setStartTimeGrain(model.getTimeGrains().get(0));
 
-        unit.setPlacement(new StudyPlacement(model.getTimeGrains().get(0), 15));
+        ScheduleRequest output = convertor.toModelOutput(model);
 
-        assertEquals(30, convertor.toModelOutput(model).units().get(0).allocatedDurationInMinutes());
+        assertEquals(30, output.units().get(0).allocatedDurationInMinutes());
+        assertEquals(150, output.freeMinutes());
     }
 }

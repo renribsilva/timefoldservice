@@ -7,6 +7,7 @@ import ai.timefold.solver.service.definition.api.dto.dataset.ModelInput;
 import ai.timefold.solver.service.definition.api.dto.dataset.ModelOutput;
 
 import com.acme.schooltimetabling.domain.CurriculumPosition;
+import com.acme.schooltimetabling.domain.FreeInterval;
 import com.acme.schooltimetabling.domain.ReviewSession;
 import com.fasterxml.jackson.annotation.JsonSetter;
 import com.fasterxml.jackson.annotation.Nulls;
@@ -16,7 +17,9 @@ public record ScheduleRequest(
         TimeConfigurationRequest timeConfiguration,
         List<StudyUnitRequest> units,
         ReviewRuleRequest review,
-        List<ReviewSession> reviews) implements ModelInput, ModelOutput {
+        List<ReviewSession> reviews,
+        Integer freeMinutes,
+        List<FreeInterval> freeTime) implements ModelInput, ModelOutput {
 
     /** Regra de revisão espaçada; o conteúdo fica a cargo do estudante. */
     public record ReviewRuleRequest(

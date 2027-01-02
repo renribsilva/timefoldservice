@@ -18,7 +18,6 @@ import org.junit.jupiter.api.Test;
 
 import com.acme.schooltimetabling.domain.AvailabilityWindow;
 import com.acme.schooltimetabling.domain.CurriculumPosition;
-import com.acme.schooltimetabling.domain.StudyPlacement;
 import com.acme.schooltimetabling.domain.StudyUnit;
 import com.acme.schooltimetabling.domain.TimeGrain;
 import com.acme.schooltimetabling.domain.Timetable;
@@ -104,40 +103,6 @@ class TimetableConstraintProviderTest {
         verifier.verifyThat(TimetableConstraintProvider::maximizeScheduledPriority)
                 .given(unscheduled)
                 .rewardsWith(0L);
-    }
-
-    @Test
-    void unscheduledUnitIsConsistent() {
-        StudyUnit unit = unit("a", 30, 50, null);
-
-        verifier.verifyThat(
-                TimetableConstraintProvider::consistentAssignmentAndDuration)
-                .given(unit)
-                .penalizesBy(0);
-    }
-
-    @Test
-    void scheduledUnitMustRespectMinimumDuration() {
-        StudyUnit unit = unitWithRange("a", 30, 60, 50, 0);
-
-        unit.setPlacement(new StudyPlacement(
-                unit.getStartTimeGrain(),
-                15));
-
-        verifier.verifyThat(
-                TimetableConstraintProvider::consistentAssignmentAndDuration)
-                .given(unit)
-                .penalizesBy(1);
-    }
-
-    @Test
-    void scheduledUnitWithMinimumDurationIsConsistent() {
-        StudyUnit unit = unit("a", 30, 50, 0);
-
-        verifier.verifyThat(
-                TimetableConstraintProvider::consistentAssignmentAndDuration)
-                .given(unit)
-                .penalizesBy(0);
     }
 
     @Test
@@ -459,7 +424,7 @@ class TimetableConstraintProviderTest {
         StudyUnit scheduled = solution.getStudyUnits().get(0);
 
         assertEquals(0, solution.getScore().hardScore());
-        assertNotNull(scheduled.getPlacement());
+        assertNotNull(scheduled.getStartTimeGrain());
         assertEquals(SEVEN_PM, scheduled.getStartTimeGrain().dateTime());
         assertEquals(60, scheduled.getAllocatedDurationInMinutes());
     }
@@ -494,11 +459,11 @@ class TimetableConstraintProviderTest {
         StudyUnit a = findUnit(solution, "a");
         StudyUnit b = findUnit(solution, "b");
 
-        assertNull(c.getPlacement());
+        assertNull(c.getStartTimeGrain());
         assertEquals(0, c.getAllocatedDurationInMinutes());
 
-        assertNotNull(a.getPlacement());
-        assertNotNull(b.getPlacement());
+        assertNotNull(a.getStartTimeGrain());
+        assertNotNull(b.getStartTimeGrain());
 
         assertEquals(15, a.getAllocatedDurationInMinutes());
         assertTrueAtLeastMinimum(b);
@@ -561,7 +526,7 @@ class TimetableConstraintProviderTest {
 
         for (StudyUnit unit : units) {
             assertNotNull(
-                    unit.getPlacement(),
+                    unit.getStartTimeGrain(),
                     "Unidade não alocada: " + unit.getId());
 
             assertTrueAtLeastMinimum(unit);
@@ -622,10 +587,10 @@ class TimetableConstraintProviderTest {
         StudyUnit concept003 = findUnit(solution, "concept-003");
         StudyUnit concept004 = findUnit(solution, "concept-004");
 
-        assertNotNull(concept001.getPlacement());
-        assertNotNull(concept002.getPlacement());
-        assertNull(concept003.getPlacement());
-        assertNotNull(concept004.getPlacement());
+        assertNotNull(concept001.getStartTimeGrain());
+        assertNotNull(concept002.getStartTimeGrain());
+        assertNull(concept003.getStartTimeGrain());
+        assertNotNull(concept004.getStartTimeGrain());
 
         assertTrueAtLeastMinimum(concept001);
         assertTrueAtLeastMinimum(concept002);
@@ -656,7 +621,7 @@ class TimetableConstraintProviderTest {
 
         Timetable solution = solve(problem);
 
-        assertNotNull(findUnit(solution, "a").getPlacement());
+        assertNotNull(findUnit(solution, "a").getStartTimeGrain());
     }
 
     @Test
@@ -688,7 +653,7 @@ class TimetableConstraintProviderTest {
 
     private static StudyUnit pinned(String id, int offset, CurriculumPosition position) {
         return new StudyUnit(
-                id, 15, 15, 50, List.of(), true,
+                id, 15, 50, List.of(), true,
                 new TimeGrain(SEVEN_PM.plusMinutes(offset)), null, position);
     }
 
@@ -731,7 +696,6 @@ class TimetableConstraintProviderTest {
 
         return new StudyUnit(
                 id,
-                duration,
                 duration,
                 priority,
                 List.of(),
@@ -830,7 +794,7 @@ class TimetableConstraintProviderTest {
     }
 
     private static void assertTrueAtLeastMinimum(StudyUnit unit) {
-        assertNotNull(unit.getPlacement());
+        assertNotNull(unit.getStartTimeGrain());
 
         assertTrue(
                 unit.getAllocatedDurationInMinutes() >= unit.getMinDurationInMinutes(),
@@ -851,31 +815,6 @@ class TimetableConstraintProviderTest {
         return new StudyUnit(
                 id,
                 duration,
-                duration,
-                priority,
-                List.of(prerequisiteIds),
-                false,
-                start,
-                null,
-                DEFAULT_CURRICULUM_POSITION);
-    }
-
-    private static StudyUnit unitWithRange(
-            String id,
-            int minimum,
-            int maximum,
-            int priority,
-            Integer offset,
-            String... prerequisiteIds) {
-
-        TimeGrain start = offset == null
-                ? null
-                : new TimeGrain(SEVEN_PM.plusMinutes(offset));
-
-        return new StudyUnit(
-                id,
-                minimum,
-                maximum,
                 priority,
                 List.of(prerequisiteIds),
                 false,

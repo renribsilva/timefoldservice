@@ -13,14 +13,13 @@ import ai.timefold.solver.core.api.domain.variable.PlanningVariable;
 @PlanningEntity
 public class StudyUnit {
 
-    private static final int DURATION_INCREMENT_IN_MINUTES = 15;
-
     @PlanningId
     private String id;
 
     private int minDurationInMinutes;
 
-    private int maxDurationInMinutes;
+    // Duração usada pelo solver: o mínimo, ou a duração da unidade fixada.
+    private int durationInMinutes;
 
     private int priority;
 
@@ -35,9 +34,9 @@ public class StudyUnit {
     private List<AvailabilityWindow> possibleAvailabilityWindows = new ArrayList<>();
 
     @PlanningVariable(
-            valueRangeProviderRefs = "placementRange",
+            valueRangeProviderRefs = "startRange",
             allowsUnassigned = true)
-    private StudyPlacement placement;
+    private TimeGrain startTimeGrain;
 
     public StudyUnit() {
     }
@@ -54,7 +53,6 @@ public class StudyUnit {
         this(
                 id,
                 minDurationInMinutes,
-                minDurationInMinutes,
                 priority,
                 prerequisiteIds,
                 pinned,
@@ -66,39 +64,18 @@ public class StudyUnit {
     public StudyUnit(
             String id,
             int minDurationInMinutes,
-            int maxDurationInMinutes,
             int priority,
             List<String> prerequisiteIds,
             boolean pinned,
             TimeGrain startTimeGrain,
-            CurriculumPosition curriculumPosition) {
-
-        this(
-                id,
-                minDurationInMinutes,
-                maxDurationInMinutes,
-                priority,
-                prerequisiteIds,
-                pinned,
-                startTimeGrain,
-                null,
-                curriculumPosition);
-    }
-
-    public StudyUnit(
-            String id,
-            int minDurationInMinutes,
-            int maxDurationInMinutes,
-            int priority,
-            List<String> prerequisiteIds,
-            boolean pinned,
-            TimeGrain startTimeGrain,
-            Integer allocatedDurationInMinutes,
+            Integer pinnedDurationInMinutes,
             CurriculumPosition curriculumPosition) {
 
         this.id = id;
         this.minDurationInMinutes = minDurationInMinutes;
-        this.maxDurationInMinutes = maxDurationInMinutes;
+        this.durationInMinutes = pinnedDurationInMinutes != null
+                ? pinnedDurationInMinutes
+                : minDurationInMinutes;
         this.priority = priority;
 
         this.prerequisiteIds = prerequisiteIds != null
@@ -106,82 +83,52 @@ public class StudyUnit {
                 : new ArrayList<>();
 
         this.pinned = pinned;
+        this.startTimeGrain = startTimeGrain;
 
         this.curriculumPosition = Objects.requireNonNull(
                 curriculumPosition,
                 "curriculumPosition não pode ser nulo.");
-
-        if (startTimeGrain != null) {
-            int duration = allocatedDurationInMinutes != null
-                    ? allocatedDurationInMinutes
-                    : minDurationInMinutes;
-
-            this.placement = new StudyPlacement(
-                    startTimeGrain,
-                    duration);
-        }
     }
 
-    @ValueRangeProvider(id = "placementRange")
-    public List<StudyPlacement> getPlacementRange() {
+    /**
+     * Horários em que a unidade cabe inteira em uma janela.
+     */
+    @ValueRangeProvider(id = "startRange")
+    public List<TimeGrain> getStartRange() {
 
-        List<StudyPlacement> placements = new ArrayList<>();
-
-        if (possibleStartTimes == null
-                || minDurationInMinutes <= 0
-                || maxDurationInMinutes < minDurationInMinutes) {
-            return placements;
-        }
+        List<TimeGrain> starts = new ArrayList<>();
 
         for (TimeGrain grain : possibleStartTimes) {
 
-            for (int duration = minDurationInMinutes; duration <= maxDurationInMinutes; duration +=
-                    DURATION_INCREMENT_IN_MINUTES) {
+            var end = grain.dateTime().plusMinutes(durationInMinutes);
 
-                var endDateTime = grain.dateTime().plusMinutes(duration);
-
-                boolean fitsAvailability = possibleAvailabilityWindows.stream()
-                        .anyMatch(window -> window.contains(
-                                grain.dateTime(),
-                                endDateTime));
-
-                if (fitsAvailability) {
-                    placements.add(new StudyPlacement(grain, duration));
-                }
+            if (possibleAvailabilityWindows.stream()
+                    .anyMatch(window -> window.contains(grain.dateTime(), end))) {
+                starts.add(grain);
             }
         }
 
-        /*
-         * Uma unidade fixada precisa manter seu placement original.
-         *
-         * Esse placement pode estar fora da grade global, mas precisa
-         * fazer parte do value range para ser uma solução válida.
-         */
-        if (pinned && placement != null && !placements.contains(placement)) {
-            placements.add(placement);
+        // Uma unidade fixada mantém o horário original, mesmo fora da grade.
+        if (pinned && startTimeGrain != null && !starts.contains(startTimeGrain)) {
+            starts.add(startTimeGrain);
         }
 
-        return placements;
-    }
-
-    public StudyPlacement getPlacement() {
-        return placement;
-    }
-
-    public void setPlacement(StudyPlacement placement) {
-        this.placement = placement;
+        return starts;
     }
 
     public TimeGrain getStartTimeGrain() {
-        return placement == null
-                ? null
-                : placement.startTimeGrain();
+        return startTimeGrain;
     }
 
+    public void setStartTimeGrain(TimeGrain startTimeGrain) {
+        this.startTimeGrain = startTimeGrain;
+    }
+
+    /** Zero quando a unidade não foi programada. */
     public Integer getAllocatedDurationInMinutes() {
-        return placement == null
+        return startTimeGrain == null
                 ? 0
-                : placement.durationInMinutes();
+                : durationInMinutes;
     }
 
     public List<TimeGrain> getPossibleStartTimes() {
@@ -230,14 +177,6 @@ public class StudyUnit {
 
     public void setMinDurationInMinutes(int minDurationInMinutes) {
         this.minDurationInMinutes = minDurationInMinutes;
-    }
-
-    public int getMaxDurationInMinutes() {
-        return maxDurationInMinutes;
-    }
-
-    public void setMaxDurationInMinutes(int maxDurationInMinutes) {
-        this.maxDurationInMinutes = maxDurationInMinutes;
     }
 
     public int getPriority() {

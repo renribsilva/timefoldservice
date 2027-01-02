@@ -32,11 +32,12 @@ WikiStudy -> POST /v1/schedules -> ApiKeyFilter -> PinnedOverlapRequestFilter
 | `ScheduleRequest` | DTO de entrada e saída |
 | `ScheduleConvertor` | Validação e conversão dos dados |
 | `Timetable` | Modelo de planejamento e revisões reservadas |
-| `StudyUnit` / `StudyPlacement` | Unidade e alocação de horário/duração |
+| `StudyUnit` | Unidade de estudo; a variável de planejamento é o horário de início |
 | `CurriculumPosition` | Posição na hierarquia curricular |
 | `TimeGrain` / `AvailabilityWindow` | Horários candidatos e disponibilidade |
 | `ReviewSession` / `ReviewPlanner` | Revisões reservadas e seu planejamento |
 | `ExtraTimeDistributor` | Distribuição do tempo adicional |
+| `FreeTimeCalculator` / `FreeInterval` | Tempo que sobrou após as alocações |
 | `TimetableConstraintProvider` | Restrições e objetivos do Solver |
 | `ApiKeyFilter` | Autenticação por API Key |
 | `PinnedOverlapRequestFilter` | Rejeição antecipada de conflitos entre unidades fixadas |
@@ -74,6 +75,10 @@ A configuração `review` é opcional:
 ```
 
 `everyDays` define o intervalo em dias corridos, contado a partir do primeiro dia informado (`1`: diário; `2`: dias alternados). Cada revisão usa a duração configurada, com mínimo de 30 minutos, e é reservada antes do conteúdo novo. Por padrão, ocupa o primeiro horário livre do dia. `reviewStartDateTime` permite escolher outro horário dentro da janela. A resposta inclui `reviews`; quando não há horário, `reason` informa `SEM_DISPONIBILIDADE` ou `HORARIO_OCUPADO`.
+
+### Tempo livre
+
+A resposta traz `freeMinutes` (total) e `freeTime`, com os trechos da disponibilidade sem unidade nem revisão.
 
 ### Sequência curricular
 
@@ -149,7 +154,7 @@ Uma requisição aceita retorna HTTP `202 Accepted` e um identificador:
 { "id": "5f7fe389-ea11-48b3-9eee-61887aed99b0", "solverStatus": "DATASET_CREATED" }
 ```
 
-Consulte com `GET /v1/schedules/{id}`. A resposta inclui estado, score, unidades alocadas e revisões.
+Consulte com `GET /v1/schedules/{id}`. A resposta inclui estado, score, unidades alocadas, revisões e tempo livre.
 
 | Estado | Significado |
 |---|---|
@@ -196,6 +201,7 @@ curl http://localhost:8081/q/health
 - `PinnedOverlapRequestFilterTest`: conflitos entre unidades fixadas e filtros.
 - `ExtraTimeDistributorTest`: distribuição de tempo adicional.
 - `ReviewPlannerTest`: planejamento de revisões.
+- `FreeTimeCalculatorTest`: cálculo do tempo livre.
 - `ScheduleConvertorTest`: conversão do modelo e duração na saída.
 
 Execute com `mvn clean test`.
@@ -222,7 +228,7 @@ set -a && source .env && set +a
 python3 scripts/test-timefold-integration.py
 ```
 
-O script envia os oito payloads, acompanha os sete planejamentos aceitos e valida alocações, durações, disponibilidade, sobreposições, pré-requisitos, sequência curricular, unidades fixadas e revisões.
+O script envia os oito payloads, acompanha os sete planejamentos aceitos e valida alocações, durações, disponibilidade, sobreposições, pré-requisitos, sequência curricular, unidades fixadas, revisões e tempo livre.
 
 ## 8. Configuração
 
@@ -266,15 +272,15 @@ timefoldservice/
 ├── test-payload-1.json ... test-payload-8.json
 └── src/
     ├── main/java/com/acme/schooltimetabling/
-    │   ├── allocation/ (ExtraTimeDistributor, ReviewPlanner)
-    │   ├── domain/ (AvailabilityWindow, CurriculumPosition, ReviewSession,
-    │   │            StudyPlacement, StudyUnit, TimeGrain, Timetable)
+    │   ├── allocation/ (ExtraTimeDistributor, FreeTimeCalculator, ReviewPlanner)
+    │   ├── domain/ (AvailabilityWindow, CurriculumPosition, FreeInterval,
+    │   │            ReviewSession, StudyUnit, TimeGrain, Timetable)
     │   ├── rest/ (PinnedOverlapRequestFilter, ScheduleConvertor,
     │   │         ScheduleRequest, TimetableResource)
     │   ├── security/ApiKeyFilter
     │   └── solver/TimetableConstraintProvider
     └── test/java/com/acme/schooltimetabling/
-        ├── allocation/ (ExtraTimeDistributorTest, ReviewPlannerTest)
+        ├── allocation/ (ExtraTimeDistributorTest, FreeTimeCalculatorTest, ReviewPlannerTest)
         ├── rest/ (PinnedOverlapRequestFilterTest, ScheduleConvertorTest)
         └── solver/TimetableConstraintProviderTest
 ```

@@ -24,34 +24,34 @@ ENDPOINT = f"{BASE_URL}/v1/schedules"
 
 CASES = {
     "test-payload-1.json": {
-        "http": 202,
+        "http": 202, "free_minutes": 240,
         "scheduled": {"concept-001", "concept-002", "concept-003", "concept-004"},
     },
     "test-payload-2.json": {
-        "http": 202,
+        "http": 202, "free_minutes": 0,
         "scheduled": {"concept-001", "concept-002", "concept-004"},
     },
     "test-payload-3.json": {
-        "http": 202,
+        "http": 202, "free_minutes": 255,
         "scheduled": {"concept-001", "concept-002", "concept-003", "concept-004"},
     },
-    "test-payload-4.json": {"http": 202, "scheduled": {"concept-003"}},
+    "test-payload-4.json": {"http": 202, "free_minutes": 60, "scheduled": {"concept-003"}},
     "test-payload-5.json": {"http": 400, "error_code": "TIMEFOLD-20001"},
     # Revisão diária.
     "test-payload-6.json": {
-        "http": 202,
+        "http": 202, "free_minutes": 120,
         "scheduled": {"concept-001", "concept-002", "concept-003", "concept-004"},
         "reviews": [("2027-01-04", "19:00"), ("2027-01-05", "07:00"), ("2027-01-06", "19:00")],
     },
     # Dia sim, dia não, com horário escolhido e um dia sem tempo.
     "test-payload-7.json": {
-        "http": 202,
+        "http": 202, "free_minutes": 15,
         "scheduled": {"concept-001", "concept-002", "concept-003", "concept-004"},
         "reviews": [("2027-01-04", "20:00"), ("2027-01-06", "SEM_DISPONIBILIDADE")],
     },
     # Horário de revisão em conflito com uma unidade fixada.
     "test-payload-8.json": {
-        "http": 202,
+        "http": 202, "free_minutes": 195,
         "scheduled": {"concept-001", "concept-002", "concept-003", "concept-004"},
         "reviews": [("2027-01-04", "HORARIO_OCUPADO"), ("2027-01-05", "07:00"), ("2027-01-06", "19:00")],
     },
@@ -223,6 +223,12 @@ def validate_solution(filename: str, payload: dict, result: dict) -> list[str]:
 
     errors.extend(validate_reviews(filename, output, scheduled_intervals))
 
+    expected_free = CASES[filename]["free_minutes"]
+    if output.get("freeMinutes") != expected_free:
+        errors.append(
+            f"Tempo livre diferente do esperado (esperado={expected_free}, atual={output.get('freeMinutes')})."
+        )
+
     return errors
 
 
@@ -361,6 +367,14 @@ def print_schedule_table(filename: str, payload: dict, result: dict) -> None:
         else:
             when = review.get("reason")
         print(f"Revisão {review.get('date')}: {when}")
+
+    output = result.get("modelOutput") or {}
+    print(f"Tempo livre: {output.get('freeMinutes')} min")
+    for gap in output.get("freeTime") or []:
+        print(
+            f"  {format_datetime(gap['startDateTime'])} até {format_datetime(gap['endDateTime'])} "
+            f"({gap['durationInMinutes']} min)"
+        )
 
     print_table(
         ["UNIDADE", "PRIORIDADE", "INÍCIO", "TÉRMINO", "DURAÇÃO", "TIPO", "SITUAÇÃO"],
